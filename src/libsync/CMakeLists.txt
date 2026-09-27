@@ -185,3 +185,9 @@ endif()
 add_subdirectory(common)
 
 install(TARGETS libsync EXPORT OpenCloudConfig ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+
+if(APPLE)
+    install(TARGETS libsync
+        LIBRARY DESTINATION "${KDE_INSTALL_BUNDLEDIR}/OpenCloud.app/Contents/Frameworks"
+        NAMELINK_SKIP)
+endif()

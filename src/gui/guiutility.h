@@ -53,5 +53,13 @@ namespace Utility {
     QString socketApiSocketPath();
 
     bool isInstalledByStore();
+
+#ifdef Q_OS_MAC
+    /** Check if the Finder Sync extension is enabled in System Settings */
+    OPENCLOUD_GUI_EXPORT bool isFinderSyncExtensionEnabled();
+
+    /** Open System Settings to the Extensions pane for the user to enable/disable extensions */
+    OPENCLOUD_GUI_EXPORT void showFinderSyncExtensionManagementInterface();
+#endif
 } // namespace Utility
 } // namespace OCC

@@ -8,6 +8,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(FeatureSummary)
 
+if(APPLE)
+    set(CMAKE_MACOSX_RPATH ON)
+    set(CMAKE_SKIP_BUILD_RPATH FALSE)
+    set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
+    set(CMAKE_INSTALL_RPATH "@executable_path/../Frameworks")
+    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE)
+endif()
+
 find_package(ECM 6.0.0 REQUIRED NO_MODULE)
 
 set_package_properties(ECM PROPERTIES TYPE REQUIRED DESCRIPTION "Extra CMake Modules." URL "https://projects.kde.org/projects/kdesupport/extra-cmake-modules")
@@ -135,6 +143,20 @@ add_feature_info(AppImageUpdate WITH_APPIMAGEUPDATER "Built-in libappimageupdate
 ## -DVIRTUAL_FILE_SYSTEM_PLUGINS="off;cfapi;openvfs"
 set(VIRTUAL_FILE_SYSTEM_PLUGINS off cfapi CACHE STRING "Name of internal plugin in src/plugins/vfs or the locations of virtual file plugins")
 
+if(APPLE)
+  ## -DSOCKETAPI_TEAM_IDENTIFIER_PREFIX="com.example."
+  # Default SOCKETAPI_TEAM_IDENTIFIER_PREFIX from environment if present, otherwise empty.
+  set(SOCKETAPI_TEAM_IDENTIFIER_PREFIX "$ENV{SOCKETAPI_TEAM_IDENTIFIER_PREFIX}" CACHE STRING "SocketApi prefix (including a following dot) that must match the codesign key's TeamIdentifier/Organizational Unit")
+  # Bundle identifier, App Group and socket of the app and its extensions.
+  # A beta build gets its own identity at build time, matching the
+  # organizationDomain of beta.json, so it never shares an App Group,
+  # Keychain items or FileProvider domains with an installed regular client.
+  if(BETA_CHANNEL_BUILD)
+    set(OC_MACOS_REV_DOMAIN "eu.opencloud.desktop.beta")
+  else()
+    set(OC_MACOS_REV_DOMAIN "eu.opencloud.desktop")
+  endif()
+endif()
 
 if (WITH_AUTO_UPDATER)
     if(APPLE)
