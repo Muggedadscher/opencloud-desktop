@@ -102,7 +102,12 @@ final class ProviderSearchResult: NSObject, NSFileProviderSearchResult {
     private let item: FileProviderItem
     let lastUsedDate: Date?
     init(metadata: ItemMetadata) {
-        item = FileProviderItem(metadata: metadata, parentItemIdentifier: NSFileProviderItemIdentifier(metadata.parentOcId))
+        // Top-level items carry the database's internal root marker as parent;
+        // the system only knows the real root container identifier.
+        let parent = metadata.parentOcId == ItemDatabase.rootContainerId || metadata.parentOcId.isEmpty
+            ? NSFileProviderItemIdentifier.rootContainer
+            : NSFileProviderItemIdentifier(metadata.parentOcId)
+        item = FileProviderItem(metadata: metadata, parentItemIdentifier: parent)
         lastUsedDate = metadata.finderMetadata.lastUsedDate
     }
     var itemIdentifier: NSFileProviderItemIdentifier { item.itemIdentifier }
