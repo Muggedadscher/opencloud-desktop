@@ -225,11 +225,21 @@ public:
         }
 
         const QPointer<FileProviderDomainManager> guard(owner);
+        // Never discard local edits that have not reached the server yet: the system
+        // moves such files to a preserved location instead of deleting them.
         [NSFileProviderManager removeDomain:domain
-                          completionHandler:^(NSError *error) {
+                                       mode:NSFileProviderDomainRemovalModePreserveDirtyUserData
+                          completionHandler:^(NSURL *preservedLocation, NSError *error) {
+                              const QString preservedPath = preservedLocation ? QString::fromNSString(preservedLocation.path) : QString();
                               dispatch_async(dispatch_get_main_queue(), ^{
+                                  if (!preservedPath.isEmpty()) {
+                                      qCWarning(lcFileProviderDomainManager) << "Unsynchronized files of removed domain" << domainId << "preserved at" << preservedPath;
+                                  }
                                   if (!guard) {
                                       return;
+                                  }
+                                  if (!preservedPath.isEmpty()) {
+                                      Q_EMIT guard->dirtyUserDataPreserved(domainId, preservedPath);
                                   }
                                   if (error) {
                                       qCWarning(lcFileProviderDomainManager)
@@ -607,7 +617,12 @@ Result<void, QString> FileProviderDomainManager::removeAllDomains()
             }
             dispatch_group_enter(group);
             [NSFileProviderManager removeDomain:domain
-                              completionHandler:^(NSError *removeError) {
+                                           mode:NSFileProviderDomainRemovalModePreserveDirtyUserData
+                              completionHandler:^(NSURL *preservedLocation, NSError *removeError) {
+                                  if (preservedLocation) {
+                                      qCWarning(lcFileProviderDomainManager)
+                                          << "Unsynchronized files preserved at" << QString::fromNSString(preservedLocation.path);
+                                  }
                                   if (removeError) {
                                       promise->addResult(QString::fromNSString(removeError.localizedDescription));
                                   }

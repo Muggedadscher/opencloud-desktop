@@ -83,6 +83,8 @@ namespace Mac {
         void domainRegistered(const QString &domainIdentifier);
         void domainRemoved(const QString &domainIdentifier);
         void nativeError(const QString &domainIdentifier, const QString &error);
+        /// Local edits that had not been uploaded were moved to \a path instead of being deleted.
+        void dirtyUserDataPreserved(const QString &domainIdentifier, const QString &path);
 
     public Q_SLOTS:
         void addFileProviderDomainForAccount(const AccountState *accountState);

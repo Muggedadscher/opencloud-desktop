@@ -12,7 +12,9 @@
  * for more details.
  */
 
+#include "gui/application.h"
 #include "gui/folderman.h"
+#include "gui/notifications/systemnotificationmanager.h"
 #include "macOS/fileprovider.h"
 #include "macOS/fileproviderdomainhistory.h"
 #include "macOS/fileproviderdomainidentity.h"
@@ -73,6 +75,11 @@ FileProvider::FileProvider(QObject *parent, const QString &appGroupIdentifier)
         _errors.remove(QStringLiteral("xpc:") + id);
         _errors.remove(QStringLiteral("status:") + id);
         Q_EMIT statusChanged();
+    });
+    connect(_domainManager.get(), &FileProviderDomainManager::dirtyUserDataPreserved, this, [](const QString &, const QString &path) {
+        ocApp()->systemNotificationManager()->notify({QCoreApplication::translate("FileProvider", "Unsynchronized files kept"),
+            QCoreApplication::translate("FileProvider", "A removed location still had changes that were not uploaded. They were saved to %1.").arg(path),
+            QIcon()});
     });
     connect(_domainManager.get(), &FileProviderDomainManager::nativeError, this, [this](const QString &id, const QString &message) {
         const auto key = QStringLiteral("native:") + id;
