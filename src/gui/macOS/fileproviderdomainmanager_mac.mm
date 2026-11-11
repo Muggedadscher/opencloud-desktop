@@ -21,6 +21,7 @@
 #include "macOS/fileproviderdomainmanager.h"
 #include "macOS/fileproviderxpc.h"
 #include <QEventLoop>
+#include <cstdio>
 #include <QFutureWatcher>
 #include <QPromise>
 
@@ -225,37 +226,47 @@ public:
         }
 
         const QPointer<FileProviderDomainManager> guard(owner);
+        auto handleRemoval = ^(NSURL *preservedLocation, NSError *error) {
+            // Only report a preserved location that actually holds files.
+            QString preservedPath;
+            if (preservedLocation) {
+                NSArray *contents = [NSFileManager.defaultManager contentsOfDirectoryAtPath:preservedLocation.path error:nil];
+                if (contents.count > 0) {
+                    preservedPath = QString::fromNSString(preservedLocation.path);
+                }
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!preservedPath.isEmpty()) {
+                    qCWarning(lcFileProviderDomainManager) << "Unsynchronized files of removed domain" << domainId << "preserved at" << preservedPath;
+                }
+                if (!guard) {
+                    return;
+                }
+                if (!preservedPath.isEmpty()) {
+                    Q_EMIT guard->dirtyUserDataPreserved(domainId, preservedPath);
+                }
+                if (error) {
+                    qCWarning(lcFileProviderDomainManager)
+                        << "Error removing domain:" << domainId << QString::fromNSString(error.localizedDescription);
+                    Q_EMIT guard->nativeError(domainId, QString::fromNSString(error.localizedDescription));
+                    guard->d->disconnectDomain(domainId, FileProviderDomainManager::tr("This account has been removed."));
+                } else {
+                    guard->d->_registeredDomains.remove(domainId);
+                    guard->d->_connectedDomains.remove(domainId);
+                    guard->d->_reconnectingDomains.remove(domainId);
+                    rememberFileProviderDomains(guard->d->_registeredDomains.keys());
+                    Q_EMIT guard->nativeError(domainId, {});
+                    Q_EMIT guard->domainRemoved(domainId);
+                }
+            });
+        };
         // Never discard local edits that have not reached the server yet: the system
         // moves such files to a preserved location instead of deleting them.
-        [NSFileProviderManager removeDomain:domain
-                                       mode:NSFileProviderDomainRemovalModePreserveDirtyUserData
-                          completionHandler:^(NSURL *preservedLocation, NSError *error) {
-                              const QString preservedPath = preservedLocation ? QString::fromNSString(preservedLocation.path) : QString();
-                              dispatch_async(dispatch_get_main_queue(), ^{
-                                  if (!preservedPath.isEmpty()) {
-                                      qCWarning(lcFileProviderDomainManager) << "Unsynchronized files of removed domain" << domainId << "preserved at" << preservedPath;
-                                  }
-                                  if (!guard) {
-                                      return;
-                                  }
-                                  if (!preservedPath.isEmpty()) {
-                                      Q_EMIT guard->dirtyUserDataPreserved(domainId, preservedPath);
-                                  }
-                                  if (error) {
-                                      qCWarning(lcFileProviderDomainManager)
-                                          << "Error removing domain:" << domainId << QString::fromNSString(error.localizedDescription);
-                                      Q_EMIT guard->nativeError(domainId, QString::fromNSString(error.localizedDescription));
-                                      guard->d->disconnectDomain(domainId, FileProviderDomainManager::tr("This account has been removed."));
-                                  } else {
-                                      guard->d->_registeredDomains.remove(domainId);
-                                      guard->d->_connectedDomains.remove(domainId);
-                                      guard->d->_reconnectingDomains.remove(domainId);
-                                      rememberFileProviderDomains(guard->d->_registeredDomains.keys());
-                                      Q_EMIT guard->nativeError(domainId, {});
-                                      Q_EMIT guard->domainRemoved(domainId);
-                                  }
-                              });
-                          }];
+        if (@available(macOS 12.0, *)) {
+            [NSFileProviderManager removeDomain:domain mode:NSFileProviderDomainRemovalModePreserveDirtyUserData completionHandler:handleRemoval];
+        } else {
+            [NSFileProviderManager removeDomain:domain completionHandler:^(NSError *error) { handleRemoval(nil, error); }];
+        }
     }
 
     void disconnectDomain(const AccountState *accountState, const QString &reason)
@@ -616,18 +627,22 @@ Result<void, QString> FileProviderDomainManager::removeAllDomains()
                 continue;
             }
             dispatch_group_enter(group);
-            [NSFileProviderManager removeDomain:domain
-                                           mode:NSFileProviderDomainRemovalModePreserveDirtyUserData
-                              completionHandler:^(NSURL *preservedLocation, NSError *removeError) {
-                                  if (preservedLocation) {
-                                      qCWarning(lcFileProviderDomainManager)
-                                          << "Unsynchronized files preserved at" << QString::fromNSString(preservedLocation.path);
-                                  }
-                                  if (removeError) {
-                                      promise->addResult(QString::fromNSString(removeError.localizedDescription));
-                                  }
-                                  dispatch_group_leave(group);
-                              }];
+            auto handleRemoval = ^(NSURL *preservedLocation, NSError *removeError) {
+                if (preservedLocation && [NSFileManager.defaultManager contentsOfDirectoryAtPath:preservedLocation.path error:nil].count > 0) {
+                    // Command-line users must see where their unsynchronized files went.
+                    qCWarning(lcFileProviderDomainManager) << "Unsynchronized files preserved at" << QString::fromNSString(preservedLocation.path);
+                    fprintf(stderr, "Unsynchronized files were preserved at %s\n", preservedLocation.path.fileSystemRepresentation);
+                }
+                if (removeError) {
+                    promise->addResult(QString::fromNSString(removeError.localizedDescription));
+                }
+                dispatch_group_leave(group);
+            };
+            if (@available(macOS 12.0, *)) {
+                [NSFileProviderManager removeDomain:domain mode:NSFileProviderDomainRemovalModePreserveDirtyUserData completionHandler:handleRemoval];
+            } else {
+                [NSFileProviderManager removeDomain:domain completionHandler:^(NSError *removeError) { handleRemoval(nil, removeError); }];
+            }
         }
         dispatch_group_notify(group, dispatch_get_main_queue(), ^{ promise->finish(); });
     }];
