@@ -90,20 +90,32 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
         return (metadata.remotePath, metadata.ocId)
     }
 
-    private func loadDirectory(path: String, parent: String, webdav: WebDAVClient, database: ItemDatabase) async throws -> (items: [ItemMetadata], missing: [ItemMetadata]) {
+    private struct DirectorySnapshot {
+        var items: [ItemMetadata]
+        var missing: [ItemMetadata]
+        /// The listed directory's own server etag.
+        var etag: String?
+        /// Server etags of child directories, keyed by provider identifier.
+        var childDirectoryEtags: [String: String]
+    }
+
+    private func loadDirectory(path: String, parent: String, webdav: WebDAVClient, database: ItemDatabase) async throws -> DirectorySnapshot {
         // Capture before the network request so concurrent local writes are not deleted.
         try Task.checkCancellation()
         let previous = await database.childItems(parentOcId: parent)
         let started = Date()
         let response = try await webdav.listDirectory(path: path)
         var metadata: [ItemMetadata] = []
+        var childDirectoryEtags: [String: String] = [:]
         for remote in response.dropFirst() {
             try Task.checkCancellation()
             let merged = try await database.mergeServerMetadata(ItemMetadata(from: remote, parentOcId: parent), fetchedAfter: started)
             metadata.append(merged)
+            if remote.isDirectory { childDirectoryEtags[merged.ocId] = remote.etag }
         }
         let identifiers = Set(metadata.map { $0.ocId })
-        return (metadata, previous.filter { !identifiers.contains($0.ocId) })
+        return DirectorySnapshot(items: metadata, missing: previous.filter { !identifiers.contains($0.ocId) },
+                                 etag: response.first?.etag, childDirectoryEtags: childDirectoryEtags)
     }
 
     private func refreshDirectory(path: String, parent: String, webdav: WebDAVClient, database: ItemDatabase) async throws -> [ItemMetadata] {
@@ -125,6 +137,10 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
         return await database.childItems(parentOcId: parent)
     }
 
+    /// How often the working set ignores etags and re-lists every cached folder,
+    /// as a safety net for servers that do not propagate etags to parent folders.
+    private static let fullRefreshInterval: TimeInterval = 6 * 60 * 60
+
     private func refreshWorkingSet(webdav: WebDAVClient, database: ItemDatabase) async throws {
         // Refresh known folders, including parents of materialized nested files.
         // Opening another Finder window must not be required to discover their changes.
@@ -133,23 +149,41 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
             catch WebDAVError.fileNotFound { /* The server may not offer an optional trash endpoint. */ }
             catch let error as CocoaError where error.code == .featureUnsupported {}
         }
-        let root = try await loadDirectory(path: "/", parent: ItemDatabase.rootContainerId, webdav: webdav, database: database)
-        var missing = root.missing
-        var cursor: String?
-        repeat {
-            let page = try await database.itemsPage(parentOcId: nil, after: cursor, limit: Self.pageSize, directoriesOnly: true)
-            for directory in page.items {
-                try Task.checkCancellation()
-                guard let current = await database.itemMetadata(ocId: directory.ocId), !current.isTrashed else { continue }
-                do {
-                    let snapshot = try await loadDirectory(path: current.remotePath, parent: current.ocId, webdav: webdav, database: database)
-                    missing.append(contentsOf: snapshot.missing)
-                } catch WebDAVError.fileNotFound {
-                    missing.append(current)
+        // OpenCloud (like ownCloud) propagates a change's etag to every parent folder;
+        // the desktop client's own discovery relies on this. So walk down from the root
+        // and only re-list cached folders whose etag differs from the one we saw when we
+        // last listed them, instead of one PROPFIND per cached folder on every change.
+        let full = await database.workingSetNeedsFullRefresh(olderThan: Self.fullRefreshInterval)
+        var missing: [ItemMetadata] = []
+        var listed: [(ocId: String, etag: String)] = []
+        var queue: [(path: String, ocId: String)] = [("/", ItemDatabase.rootContainerId)]
+        var visited = Set<String>()
+        var index = 0
+        while index < queue.count {
+            try Task.checkCancellation()
+            let folder = queue[index]
+            index += 1
+            guard visited.insert(folder.ocId).inserted else { continue }
+            let snapshot: DirectorySnapshot
+            do {
+                snapshot = try await loadDirectory(path: folder.path, parent: folder.ocId, webdav: webdav, database: database)
+            } catch WebDAVError.fileNotFound where folder.ocId != ItemDatabase.rootContainerId {
+                if let current = await database.itemMetadata(ocId: folder.ocId) { missing.append(current) }
+                continue
+            }
+            missing.append(contentsOf: snapshot.missing)
+            if let etag = snapshot.etag, !etag.isEmpty { listed.append((folder.ocId, etag)) }
+            for child in snapshot.items where child.isDirectory && !child.isTrashed {
+                let known = await database.listedDirectoryEtag(ocId: child.ocId)
+                let hasCachedChildren = await database.hasChildItems(parentOcId: child.ocId)
+                // Folders the system never looked into have nothing cached to refresh.
+                guard known != nil || hasCachedChildren else { continue }
+                let current = snapshot.childDirectoryEtags[child.ocId] ?? ""
+                if full || current.isEmpty || known != current {
+                    queue.append((child.remotePath, child.ocId))
                 }
             }
-            cursor = page.next
-        } while cursor != nil
+        }
         // Apply all moves before deletions, so moving a cached folder between known
         // parents keeps its descendants and their local state.
         for item in missing {
@@ -158,6 +192,8 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
             try await database.deleteIfUnchanged(item)
             if let retirement { await fpExtension?.syncStatus.retireRemovedItems(retirement, database: database) }
         }
+        // Only now is everything below these folders known to be current.
+        try await database.rememberListedDirectories(listed, fullRefresh: full)
     }
 
     func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
