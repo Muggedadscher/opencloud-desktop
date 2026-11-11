@@ -124,6 +124,11 @@ actor ItemDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_items_parent ON items(parent_oc_id);
+            CREATE TABLE IF NOT EXISTS listed_directories (
+                oc_id TEXT PRIMARY KEY,
+                etag TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS working_set_state (last_full_refresh REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_items_remote_path ON items(remote_path);
             INSERT OR IGNORE INTO identities.item_identities(provider_id, remote_path, server_id)
                 SELECT oc_id, CASE WHEN remote_path = '/' THEN '/' ELSE rtrim(remote_path, '/') END, oc_id FROM items;
@@ -857,6 +862,54 @@ actor ItemDatabase {
             try executeUpdate("DELETE FROM identities.finder_metadata")
             try executeUpdate("DELETE FROM identities.item_identities")
             try executeUpdate("DELETE FROM items")
+            try executeUpdate("DELETE FROM listed_directories")
+            try executeUpdate("DELETE FROM working_set_state")
+        }
+    }
+
+    // MARK: - Working-set refresh state
+
+    /// The server etag a directory had when the working set last listed it.
+    func listedDirectoryEtag(ocId: String) -> String? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT etag FROM listed_directories WHERE oc_id = ?", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, ocId, -1, SQLITE_TRANSIENT)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return columnString(stmt, 0)
+    }
+
+    func hasChildItems(parentOcId: String) -> Bool {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT 1 FROM items WHERE parent_oc_id = ? LIMIT 1", -1, &stmt, nil) == SQLITE_OK else {
+            return true // Unknown: refresh rather than miss changes.
+        }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, parentOcId, -1, SQLITE_TRANSIENT)
+        return sqlite3_step(stmt) == SQLITE_ROW
+    }
+
+    func workingSetNeedsFullRefresh(olderThan interval: TimeInterval) -> Bool {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT max(last_full_refresh) FROM working_set_state", -1, &stmt, nil) == SQLITE_OK else { return true }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_type(stmt, 0) != SQLITE_NULL else { return true }
+        let last = sqlite3_column_double(stmt, 0)
+        let now = Date().timeIntervalSince1970
+        return now - last >= interval || last > now
+    }
+
+    func rememberListedDirectories(_ listed: [(ocId: String, etag: String)], fullRefresh: Bool) throws {
+        try transaction {
+            for entry in listed {
+                try executeBoundUpdate("INSERT OR REPLACE INTO listed_directories(oc_id, etag) VALUES (?, ?)", values: [entry.ocId, entry.etag])
+            }
+            // Forget folders that no longer exist locally.
+            try executeUpdate("DELETE FROM listed_directories WHERE oc_id != '\(Self.rootContainerId)' AND oc_id NOT IN (SELECT oc_id FROM items)")
+            if fullRefresh {
+                try executeUpdate("DELETE FROM working_set_state")
+                try executeUpdate("INSERT INTO working_set_state(last_full_refresh) VALUES (\(Date().timeIntervalSince1970))")
+            }
         }
     }
 

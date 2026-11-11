@@ -16,14 +16,50 @@ actor WebDAVClient {
         self.fail = fail
         self.failure = failure
     }
+    var metaPaths: [String: String] = [:]
+    var metaRequests = 0
+    var listedPaths: [String] = []
+    /// Like OpenCloud, folders report an etag that changes whenever anything below
+    /// them changes. Disable to model a server without etag propagation.
+    var propagateEtags = true
+    func setMetaPaths(_ paths: [String: String]) { metaPaths = paths }
+    func setPropagateEtags(_ value: Bool) { propagateEtags = value }
+    func resetListedPaths() { listedPaths = [] }
+    func listed() -> [String] { listedPaths }
     func isRootPath(_ path: String) -> Bool { path == "/" }
+    private func key(_ path: String) -> String {
+        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+    private func treeEtag(_ path: String, depth: Int = 0) -> String {
+        guard depth < 32, let listing = listings[key(path)] else { return "absent" }
+        let children = listing.dropFirst().map { child in
+            child.ocId + "|" + child.remotePath + "|" + (child.isDirectory ? treeEtag(child.remotePath, depth: depth + 1) : child.etag)
+        }
+        var hasher = Hasher()
+        for child in children.sorted() { hasher.combine(child) }
+        return "t" + String(UInt(bitPattern: hasher.finalize()), radix: 16)
+    }
+    private func withEtag(_ item: WebDAVItem, _ etag: String) -> WebDAVItem {
+        WebDAVItem(ocId: item.ocId, fileId: item.fileId, remotePath: item.remotePath, filename: item.filename, etag: etag,
+                   contentType: item.contentType, size: item.size, lastModified: item.lastModified, creationDate: item.creationDate,
+                   isDirectory: item.isDirectory, permissions: item.permissions, ownerId: item.ownerId, ownerDisplayName: item.ownerDisplayName)
+    }
     func listDirectory(path: String) async throws -> [WebDAVItem] {
         requests += 1
+        listedPaths.append(path)
         if delay > 0 { try await Task.sleep(nanoseconds: delay) }
         if let failure = failure { throw failure }
         if fail { throw WebDAVError.serverError }
         guard let listing = listings[path] else { throw WebDAVError.fileNotFound }
-        return listing
+        guard propagateEtags else { return listing }
+        return listing.map { $0.isDirectory ? withEtag($0, treeEtag($0.remotePath)) : $0 }
+    }
+    func remotePath(forResourceID id: String) async throws -> String? {
+        requests += 1
+        metaRequests += 1
+        if let failure = failure { throw failure }
+        if fail { throw WebDAVError.serverError }
+        return metaPaths[id]
     }
 }
 final class FileProviderExtension {
@@ -189,10 +225,27 @@ struct EnumeratorTests {
         let unmatched = try await recoveredDB.resolveItem(identifier: "local:missing", webdav: server)
         precondition(unmatched == nil, "Unrelated id-less resources must never match by etag")
         let cold = try ItemDatabase(containerURL: container, domainIdentifier: "cold")
-        await server.configure(["/": [root, a], "/a": [a, remote("server-id", path: "/a/file")]])
+        await server.configure(["/": [root, a], "/a": [a, remote("server-id", path: "/a/file")], "/a/file": [remote("server-id", path: "/a/file")]])
+        await server.setMetaPaths(["server-id": "/a/file"])
         let restored = try await cold.resolveItem(identifier: "server-id", webdav: server)
         precondition(restored?.ocId == "server-id" && restored?.parentOcId == "a",
                      "Unknown server IDs must be rediscovered with their actual parents")
+        // An id the server does not know must not trigger a crawl of the whole space.
+        let crawlDB = try ItemDatabase(containerURL: container, domainIdentifier: "no-crawl")
+        let wide = (0..<50).map { remote("dir-\($0)", path: "/dir-\($0)", directory: true) }
+        var wideListings: [String: [WebDAVItem]] = ["/": [root] + wide]
+        for dir in wide { wideListings[dir.remotePath] = [dir, remote(dir.ocId + "-file", path: dir.remotePath + "/file")] }
+        await server.configure(wideListings)
+        await server.setMetaPaths([:])
+        let beforeUnknown = await server.requestCount()
+        let unknown = try await crawlDB.resolveItem(identifier: "stale-id", webdav: server)
+        let afterUnknown = await server.requestCount()
+        precondition(unknown == nil && afterUnknown - beforeUnknown <= 2,
+                     "Unknown ids must resolve with a bounded number of requests, not a space crawl")
+        // A meta path whose resource carries a different id must not be adopted.
+        await server.setMetaPaths(["stale-id": "/dir-1/file"])
+        let mismatched = try await crawlDB.resolveItem(identifier: "stale-id", webdav: server)
+        precondition(mismatched == nil, "A path lookup must verify the resource id")
 
         let largeDB = try ItemDatabase(containerURL: container, domainIdentifier: "large-enum")
         let largeExtension = FileProviderExtension()
@@ -260,6 +313,56 @@ struct EnumeratorTests {
         await recoveryStatus.retireRemovedItems(scope, database: recoveryDB)
         precondition(recoveryStatus.snapshot(isAuthenticated: true)["errorCount"] as! Int == 1,
                      "Confirmed subtree deletion retires descendant/create failures but preserves a concurrently moved child's failure")
+
+        // Working-set refresh must only re-list folders whose (propagated) etag changed.
+        let etagDB = try ItemDatabase(containerURL: container, domainIdentifier: "etag-pruning")
+        let etagExt = FileProviderExtension()
+        etagExt.database = etagDB
+        etagExt.webdavClient = server
+        let etagSet = FileProviderEnumerator(enumeratedItemIdentifier: .workingSet, domain: domain, fpExtension: etagExt)
+        let folders = (0..<20).map { remote("ef-\($0)", path: "/ef-\($0)", directory: true) }
+        var tree: [String: [WebDAVItem]] = ["/": [root] + folders]
+        for folder in folders {
+            let sub = remote(folder.ocId + "-sub", path: folder.remotePath + "/sub", directory: true)
+            tree[folder.remotePath] = [folder, sub, remote(folder.ocId + "-f", path: folder.remotePath + "/f")]
+            tree[sub.remotePath] = [sub, remote(folder.ocId + "-deep", path: sub.remotePath + "/deep")]
+        }
+        await server.configure(tree)
+        await server.setPropagateEtags(true)
+        // Cache everything, as Finder would after browsing all folders.
+        for folder in folders {
+            _ = try await etagDB.mergeServerMetadata(ItemMetadata(from: folder, parentOcId: ItemDatabase.rootContainerId))
+            _ = try await etagDB.mergeServerMetadata(ItemMetadata(from: tree[folder.remotePath]![1], parentOcId: folder.ocId))
+            _ = try await etagDB.mergeServerMetadata(ItemMetadata(from: tree[folder.remotePath]![2], parentOcId: folder.ocId))
+            _ = try await etagDB.mergeServerMetadata(ItemMetadata(from: tree[folder.remotePath + "/sub"]![1], parentOcId: folder.ocId + "-sub"))
+        }
+        var etagAnchor = try await etagDB.currentSyncAnchor()
+        let first = await changes(etagSet, since: etagAnchor)
+        precondition(first.error == nil)
+        etagAnchor = first.anchor!.rawValue
+        // Nothing changed: only the root is listed.
+        await server.resetListedPaths()
+        let quiet = await changes(etagSet, since: etagAnchor)
+        precondition(quiet.error == nil && quiet.updated.isEmpty && quiet.deleted.isEmpty)
+        let quietListed = await server.listed()
+        precondition(quietListed == ["/"], "An unchanged tree must cost one PROPFIND, got \(quietListed)")
+        etagAnchor = quiet.anchor!.rawValue
+        // A deep change re-lists only its ancestors and is reported.
+        tree["/ef-7/sub"] = [tree["/ef-7/sub"]![0], remote("ef-7-deep", path: "/ef-7/sub/deep", etag: "v2")]
+        await server.configure(tree)
+        await server.resetListedPaths()
+        let deep = await changes(etagSet, since: etagAnchor)
+        let deepListed = await server.listed()
+        precondition(deep.error == nil && deepListed == ["/", "/ef-7", "/ef-7/sub"], "Only changed branches may be re-listed, got \(deepListed)")
+        let deepItem = await etagDB.itemMetadata(ocId: "ef-7-deep")
+        precondition(deepItem?.etag == "v2", "A deep change must reach the cache")
+        etagAnchor = deep.anchor!.rawValue
+        // A deletion deep in the tree is still detected.
+        tree["/ef-3/sub"] = [tree["/ef-3/sub"]![0]]
+        await server.configure(tree)
+        let removal = await changes(etagSet, since: etagAnchor)
+        precondition(removal.error == nil && removal.deleted.map(\.rawValue).contains("ef-3-deep"), "Deep deletions must be detected")
+        await server.setPropagateEtags(true)
 
         print("FileProvider enumerator regression tests passed")
     }
