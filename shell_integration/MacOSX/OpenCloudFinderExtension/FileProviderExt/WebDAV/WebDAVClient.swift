@@ -577,6 +577,56 @@ actor WebDAVClient {
 import UniformTypeIdentifiers
 
 extension WebDAVClient {
+    /// Resolve an OpenCloud resource id to its path inside this domain's space with
+    /// a single `PROPFIND /dav/meta/<id>` instead of crawling the whole space.
+    /// Returns nil when the id is not an OpenCloud resource id, the server does not
+    /// know it (or hides it), it lives in another space, or the server has no meta
+    /// endpoint. The returned path is relative to `davPath`.
+    func remotePath(forResourceID id: String) async throws -> String? {
+        guard id.contains("!"), !id.contains("/"), id.utf8.count <= 512,
+              let range = davPath.range(of: "/dav/spaces/", options: .backwards) else { return nil }
+        let space = String(davPath[range.upperBound...])
+        guard !space.isEmpty, !space.contains("/"), !Self.isVirtualSharesPath(davPath) else { return nil }
+        guard let encodedID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) else {
+            return nil
+        }
+        var components = URLComponents(url: serverURL, resolvingAgainstBaseURL: false)
+        components?.percentEncodedPath = "/dav/meta/" + encodedID
+        guard let url = components?.url else { throw WebDAVError.invalidURL }
+        var request = authenticatedRequest(url: url, method: "PROPFIND")
+        request.setValue("0", forHTTPHeaderField: "Depth")
+        request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><oc:meta-path-for-user/><oc:spaceid/></d:prop></d:propfind>
+        """.utf8)
+        return try await withRetry {
+            let (data, response) = try await self.session.data(for: request)
+            guard let response = response as? HTTPURLResponse else { throw WebDAVError.serverError }
+            switch response.statusCode {
+            case 207:
+                guard data.count <= 64 * 1024 else { return nil }
+                let props = MetaPathParser.parse(data)
+                guard let path = props.path, let spaceID = props.spaceID,
+                      Self.spaceKey(spaceID) == Self.spaceKey(space) else { return nil }
+                let components = path.split(separator: "/", omittingEmptySubsequences: true)
+                guard !components.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
+                return "/" + components.joined(separator: "/")
+            case 401: throw WebDAVError.notAuthenticated
+            case 400, 403, 404, 405, 501: return nil
+            case 500...599: throw WebDAVError.serverError
+            default: throw WebDAVError.httpError(statusCode: response.statusCode, message: nil)
+            }
+        }
+    }
+
+    /// "storage$space" and "storage$space!opaque" both identify the space by the part
+    /// between '$' and '!'.
+    nonisolated private static func spaceKey(_ value: String) -> String {
+        let afterStorage = value.split(separator: "$", omittingEmptySubsequences: false).last.map(String.init) ?? value
+        return afterStorage.split(separator: "!", omittingEmptySubsequences: false).first.map(String.init) ?? afterStorage
+    }
+
     /// The space-specific REPORT route sets the server's resource scope. The
     /// search pattern contains only the user's filename query.
     func searchFiles(query: String, limit: Int) async throws -> [WebDAVItem] {
@@ -634,6 +684,64 @@ extension WebDAVClient {
             case 404, 405, 501: throw CocoaError(.featureUnsupported)
             case 500...599: throw WebDAVError.serverError
             default: throw WebDAVError.httpError(statusCode: response.statusCode, message: nil)
+            }
+        }
+    }
+}
+
+/// Reads `oc:meta-path-for-user` and `oc:spaceid` from a `/dav/meta/<id>` response.
+private final class MetaPathParser: NSObject, XMLParserDelegate {
+    private static let ownCloudNamespace = "http://owncloud.org/ns"
+    private var current: String?
+    private var text = ""
+    private var okPropstat = false
+    private var pendingPath: String?
+    private var pendingSpace: String?
+    private(set) var path: String?
+    private(set) var spaceID: String?
+
+    static func parse(_ data: Data) -> (path: String?, spaceID: String?) {
+        let delegate = MetaPathParser()
+        let parser = XMLParser(data: data)
+        parser.shouldProcessNamespaces = true
+        parser.shouldResolveExternalEntities = false
+        parser.delegate = delegate
+        guard parser.parse() else { return (nil, nil) }
+        return (delegate.path, delegate.spaceID)
+    }
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        if namespaceURI == "DAV:" && elementName == "propstat" {
+            okPropstat = false
+            pendingPath = nil
+            pendingSpace = nil
+        }
+        if namespaceURI == Self.ownCloudNamespace && (elementName == "meta-path-for-user" || elementName == "spaceid") {
+            current = elementName
+            text = ""
+        } else if namespaceURI == "DAV:" && elementName == "status" {
+            current = "status"
+            text = ""
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if current != nil, text.utf8.count < 8192 { text += string }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        switch current ?? "" {
+        case "meta-path-for-user" where elementName == "meta-path-for-user": pendingPath = text
+        case "spaceid" where elementName == "spaceid": pendingSpace = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        case "status" where elementName == "status": okPropstat = text.contains(" 200 ")
+        default: break
+        }
+        if elementName == current { current = nil }
+        if namespaceURI == "DAV:" && elementName == "propstat" {
+            // Only trust values from a propstat whose status is 200.
+            if okPropstat {
+                path = path ?? pendingPath
+                spaceID = spaceID ?? pendingSpace
             }
         }
     }

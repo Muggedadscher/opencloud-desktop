@@ -565,26 +565,23 @@ actor ItemDatabase {
         // Without a retained map there is no safe way to associate a local UUID
         // with another path. In particular, equal etags are not item identity.
         if identifier.hasPrefix("local:") { return nil }
-        var pending: [(path: String, parent: String)] = [("/", Self.rootContainerId)]
-        var visited = Set<String>()
-        var index = 0
-        while index < pending.count {
-            try Task.checkCancellation()
-            let folder = pending[index]
-            index += 1
-            guard visited.insert(folder.path).inserted else { continue }
-            let listing: [WebDAVItem]
-            do {
-                listing = try await webdav.listDirectory(path: folder.path)
-            } catch WebDAVError.fileNotFound { continue }
-            for remote in listing.dropFirst() {
-                try Task.checkCancellation()
-                let metadata = try mergeServerMetadata(ItemMetadata(from: remote, parentOcId: folder.parent))
-                if remote.ocId == identifier || metadata.ocId == identifier { return metadata }
-                if metadata.isDirectory { pending.append((metadata.remotePath, metadata.ocId)) }
-            }
+        // Ask the server where this resource id lives (one request plus one per
+        // uncached parent) instead of crawling the whole space, which on a large
+        // cloud means thousands of PROPFINDs for every stale identifier.
+        let retained = identity?.serverIdentifier ?? ""
+        let serverIdentifier = retained.isEmpty ? identifier : retained
+        guard let path = try await webdav.remotePath(forResourceID: serverIdentifier) else { return nil }
+        try Task.checkCancellation()
+        let remote: WebDAVItem
+        do {
+            guard let found = try await webdav.listDirectory(path: path).first else { return nil }
+            remote = found
+        } catch WebDAVError.fileNotFound {
+            return nil
         }
-        return nil
+        guard remote.ocId == identifier || remote.ocId == serverIdentifier else { return nil }
+        let parent = try await resolveParent(path: remote.parentPath, webdav: webdav)
+        return try mergeServerMetadata(ItemMetadata(from: remote, parentOcId: parent), preservingIdentifier: identifier)
     }
 
     private func resolveParent(path: String, webdav: WebDAVClient) async throws -> String {
