@@ -868,8 +868,28 @@ import UniformTypeIdentifiers
                         }
                         metadata = try await FileProviderTrash.restore(metadata: metadata, to: destinationPath, parentOcId: destinationParentId,
                                                                        webdav: webdav, database: database)
-                    } else if let moved = try await webdav.moveItem(from: metadata.remotePath, to: destinationPath, expectedIdentifier: metadata.ocId) {
-                        metadata = try await database.mergeServerMetadata(ItemMetadata(from: moved, parentOcId: destinationParentId), preservingIdentifier: metadata.ocId)
+                    } else {
+                        let moved: WebDAVItem?
+                        do {
+                            moved = try await webdav.moveItem(from: metadata.remotePath, to: destinationPath, expectedIdentifier: metadata.ocId)
+                        } catch WebDAVError.httpError(statusCode: 412, message: _) {
+                            // MOVE uses Overwrite: F, so 412 means the name is taken on the
+                            // server. Report a collision with the existing item so the system
+                            // can resolve it instead of retrying the same MOVE forever.
+                            guard let existing = try? await webdav.listDirectory(path: destinationPath).first else {
+                                throw NSFileProviderError(.filenameCollision)
+                            }
+                            if existing.ocId == metadata.ocId {
+                                moved = existing
+                            } else {
+                                let existingMetadata = try await database.mergeServerMetadata(ItemMetadata(from: existing, parentOcId: destinationParentId))
+                                let collision = FileProviderItem(metadata: existingMetadata, parentItemIdentifier: item.parentItemIdentifier, supportsTrash: supportsTrash)
+                                throw NSError.fileProviderErrorForCollision(with: collision)
+                            }
+                        }
+                        if let moved {
+                            metadata = try await database.mergeServerMetadata(ItemMetadata(from: moved, parentOcId: destinationParentId), preservingIdentifier: metadata.ocId)
+                        }
                     }
                 }
 
