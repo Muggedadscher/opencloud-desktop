@@ -876,7 +876,14 @@ import UniformTypeIdentifiers
                             // MOVE uses Overwrite: F, so 412 means the name is taken on the
                             // server. Report a collision with the existing item so the system
                             // can resolve it instead of retrying the same MOVE forever.
-                            guard let existing = try? await webdav.listDirectory(path: destinationPath).first else {
+                            let existing: WebDAVItem
+                            do {
+                                guard let found = try await webdav.listDirectory(path: destinationPath).first else {
+                                    throw NSFileProviderError(.filenameCollision)
+                                }
+                                existing = found
+                            } catch WebDAVError.fileNotFound {
+                                // Gone again since the MOVE: a later retry can succeed.
                                 throw NSFileProviderError(.filenameCollision)
                             }
                             if existing.ocId == metadata.ocId {

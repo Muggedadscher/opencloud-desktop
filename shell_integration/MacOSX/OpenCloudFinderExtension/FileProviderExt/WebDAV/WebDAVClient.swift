@@ -582,16 +582,25 @@ extension WebDAVClient {
     /// Returns nil when the id is not an OpenCloud resource id, the server does not
     /// know it (or hides it), it lives in another space, or the server has no meta
     /// endpoint. The returned path is relative to `davPath`.
+    /// Whether `remotePath(forResourceID:)` can answer for this domain: a regular
+    /// OpenCloud space (not the virtual Shares jail or a plain WebDAV root).
+    var supportsResourceIDLookup: Bool {
+        guard let range = davPath.range(of: "/dav/spaces/", options: .backwards) else { return false }
+        let space = String(davPath[range.upperBound...])
+        return !space.isEmpty && !space.contains("/") && !Self.isVirtualSharesPath(davPath)
+    }
+
     func remotePath(forResourceID id: String) async throws -> String? {
-        guard id.contains("!"), !id.contains("/"), id.utf8.count <= 512,
+        guard supportsResourceIDLookup, id.contains("!"), !id.contains("/"), id.utf8.count <= 512,
               let range = davPath.range(of: "/dav/spaces/", options: .backwards) else { return nil }
         let space = String(davPath[range.upperBound...])
-        guard !space.isEmpty, !space.contains("/"), !Self.isVirtualSharesPath(davPath) else { return nil }
         guard let encodedID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) else {
             return nil
         }
+        // Keep any prefix the server is installed under (e.g. https://host/cloud/dav/...).
+        let prefix = String(davPath[..<range.lowerBound])
         var components = URLComponents(url: serverURL, resolvingAgainstBaseURL: false)
-        components?.percentEncodedPath = "/dav/meta/" + encodedID
+        components?.percentEncodedPath = prefix + "/dav/meta/" + encodedID
         guard let url = components?.url else { throw WebDAVError.invalidURL }
         var request = authenticatedRequest(url: url, method: "PROPFIND")
         request.setValue("0", forHTTPHeaderField: "Depth")

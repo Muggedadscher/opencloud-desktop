@@ -575,6 +575,11 @@ actor ItemDatabase {
         // cloud means thousands of PROPFINDs for every stale identifier.
         let retained = identity?.serverIdentifier ?? ""
         let serverIdentifier = retained.isEmpty ? identifier : retained
+        guard await webdav.supportsResourceIDLookup else {
+            // The Shares jail and plain WebDAV roots cannot look ids up; search the
+            // folders already in the cache (bounded by what Finder has seen).
+            return try await scanCachedDirectories(for: identifier, serverIdentifier: serverIdentifier, webdav: webdav)
+        }
         guard let path = try await webdav.remotePath(forResourceID: serverIdentifier) else { return nil }
         try Task.checkCancellation()
         let remote: WebDAVItem
@@ -587,6 +592,27 @@ actor ItemDatabase {
         guard remote.ocId == identifier || remote.ocId == serverIdentifier else { return nil }
         let parent = try await resolveParent(path: remote.parentPath, webdav: webdav)
         return try mergeServerMetadata(ItemMetadata(from: remote, parentOcId: parent), preservingIdentifier: identifier)
+    }
+
+    private func scanCachedDirectories(for identifier: String, serverIdentifier: String, webdav: WebDAVClient) async throws -> ItemMetadata? {
+        var folders: [(path: String, ocId: String)] = [("/", Self.rootContainerId)]
+        var cursor: String?
+        repeat {
+            let page = try itemsPage(parentOcId: nil, after: cursor, limit: 500, directoriesOnly: true)
+            folders.append(contentsOf: page.items.filter { !$0.isTrashed }.map { ($0.remotePath, $0.ocId) })
+            cursor = page.next
+        } while cursor != nil
+        for folder in folders {
+            try Task.checkCancellation()
+            let listing: [WebDAVItem]
+            do {
+                listing = try await webdav.listDirectory(path: folder.path)
+            } catch WebDAVError.fileNotFound { continue }
+            for remote in listing.dropFirst() where remote.ocId == identifier || remote.ocId == serverIdentifier {
+                return try mergeServerMetadata(ItemMetadata(from: remote, parentOcId: folder.ocId), preservingIdentifier: identifier)
+            }
+        }
+        return nil
     }
 
     private func resolveParent(path: String, webdav: WebDAVClient) async throws -> String {
@@ -704,13 +730,16 @@ actor ItemDatabase {
     }
     
     /// Ignore a stale directory response if another operation updated or moved the item.
-    func deleteIfUnchanged(_ metadata: ItemMetadata) throws {
-        guard itemMetadata(ocId: metadata.ocId) == metadata else { return }
+    /// Returns false when the row changed since `metadata` was read (or is gone) and was kept.
+    @discardableResult
+    func deleteIfUnchanged(_ metadata: ItemMetadata) throws -> Bool {
+        guard itemMetadata(ocId: metadata.ocId) == metadata else { return false }
         if metadata.isDirectory {
             try deleteDirectoryAndSubdirectories(ocId: metadata.ocId)
         } else {
             try deleteItemMetadata(ocId: metadata.ocId)
         }
+        return true
     }
 
     /// Delete item metadata by ocId

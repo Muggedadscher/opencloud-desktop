@@ -17,6 +17,8 @@ actor WebDAVClient {
         self.failure = failure
     }
     var metaPaths: [String: String] = [:]
+    var supportsResourceIDLookup = true
+    func setSupportsResourceIDLookup(_ value: Bool) { supportsResourceIDLookup = value }
     var metaRequests = 0
     var listedPaths: [String] = []
     /// Like OpenCloud, folders report an etag that changes whenever anything below
@@ -243,9 +245,21 @@ struct EnumeratorTests {
         precondition(unknown == nil && afterUnknown - beforeUnknown <= 2,
                      "Unknown ids must resolve with a bounded number of requests, not a space crawl")
         // A meta path whose resource carries a different id must not be adopted.
+        wideListings["/dir-1/file"] = [remote("dir-1-file", path: "/dir-1/file")]
+        await server.configure(wideListings)
         await server.setMetaPaths(["stale-id": "/dir-1/file"])
         let mismatched = try await crawlDB.resolveItem(identifier: "stale-id", webdav: server)
         precondition(mismatched == nil, "A path lookup must verify the resource id")
+        // Spaces without id lookup (Shares jail) fall back to the cached folders only.
+        await server.setSupportsResourceIDLookup(false)
+        _ = try await crawlDB.mergeServerMetadata(ItemMetadata(from: wide[4], parentOcId: ItemDatabase.rootContainerId))
+        let viaCache = try await crawlDB.resolveItem(identifier: "dir-4-file", webdav: server)
+        precondition(viaCache?.ocId == "dir-4-file" && viaCache?.parentOcId == "dir-4", "Cached folders must still be searched without id lookup")
+        let beforeShares = await server.requestCount()
+        let unknownShares = try await crawlDB.resolveItem(identifier: "nowhere", webdav: server)
+        let afterShares = await server.requestCount()
+        precondition(unknownShares == nil && afterShares - beforeShares <= 3, "The fallback must not crawl uncached folders")
+        await server.setSupportsResourceIDLookup(true)
 
         let largeDB = try ItemDatabase(containerURL: container, domainIdentifier: "large-enum")
         let largeExtension = FileProviderExtension()
@@ -362,7 +376,23 @@ struct EnumeratorTests {
         await server.configure(tree)
         let removal = await changes(etagSet, since: etagAnchor)
         precondition(removal.error == nil && removal.deleted.map(\.rawValue).contains("ef-3-deep"), "Deep deletions must be detected")
-        await server.setPropagateEtags(true)
+        etagAnchor = removal.anchor!.rawValue
+        // A cached file moving into a folder Finder never opened stays a move.
+        let fresh = remote("ef-9-new", path: "/ef-9/new", directory: true)
+        tree["/ef-9"] = tree["/ef-9"]! + [fresh]
+        tree["/ef-9/new"] = [fresh]
+        await server.configure(tree)
+        let created = await changes(etagSet, since: etagAnchor)
+        precondition(created.error == nil)
+        etagAnchor = created.anchor!.rawValue
+        let movedFile = remote("ef-9-f", path: "/ef-9/new/f")
+        tree["/ef-9"] = tree["/ef-9"]!.filter { $0.ocId != "ef-9-f" }
+        tree["/ef-9/new"] = [fresh, movedFile]
+        await server.configure(tree)
+        let movedIn = await changes(etagSet, since: etagAnchor)
+        let movedRow = await etagDB.itemMetadata(ocId: "ef-9-f")
+        precondition(movedIn.error == nil && !movedIn.deleted.map(\.rawValue).contains("ef-9-f") && movedRow?.parentOcId == "ef-9-new",
+                     "Moving into an unopened folder must not become a deletion")
 
         print("FileProvider enumerator regression tests passed")
     }

@@ -131,8 +131,11 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
         for missing in snapshot.missing {
             try Task.checkCancellation()
             let retirement = await fpExtension?.syncStatus.removalScope(metadata: missing, database: database)
-            try await database.deleteIfUnchanged(missing)
-            if let retirement { await fpExtension?.syncStatus.retireRemovedItems(retirement, database: database) }
+            let deleted = try await database.deleteIfUnchanged(missing)
+            // Keep the previous behaviour: retire failures unless the item was kept.
+            var kept: ItemMetadata?
+            if !deleted { kept = await database.itemMetadata(ocId: missing.ocId) }
+            if kept == nil, let retirement { await fpExtension?.syncStatus.retireRemovedItems(retirement, database: database) }
         }
         return await database.childItems(parentOcId: parent)
     }
@@ -142,6 +145,14 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
     private static let fullRefreshInterval: TimeInterval = 6 * 60 * 60
 
     private func refreshWorkingSet(webdav: WebDAVClient, database: ItemDatabase) async throws {
+        // Overlapping refreshes of one database could re-insert items another run
+        // already deleted and then record the folder as current; run them one by one.
+        try await WorkingSetRefreshGate.shared.serialized(ObjectIdentifier(database)) {
+            try await self.performWorkingSetRefresh(webdav: webdav, database: database)
+        }
+    }
+
+    private func performWorkingSetRefresh(webdav: WebDAVClient, database: ItemDatabase) async throws {
         // Refresh known folders, including parents of materialized nested files.
         // Opening another Finder window must not be required to discover their changes.
         if await webdav.supportsTrash {
@@ -156,6 +167,7 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
         let full = await database.workingSetNeedsFullRefresh(olderThan: Self.fullRefreshInterval)
         var missing: [ItemMetadata] = []
         var listed: [(ocId: String, etag: String)] = []
+        var skipped: [(path: String, ocId: String)] = []
         var queue: [(path: String, ocId: String)] = [("/", ItemDatabase.rootContainerId)]
         var visited = Set<String>()
         var index = 0
@@ -176,24 +188,49 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
             for child in snapshot.items where child.isDirectory && !child.isTrashed {
                 let known = await database.listedDirectoryEtag(ocId: child.ocId)
                 let hasCachedChildren = await database.hasChildItems(parentOcId: child.ocId)
-                // Folders the system never looked into have nothing cached to refresh.
-                guard known != nil || hasCachedChildren else { continue }
+                guard known != nil || hasCachedChildren else {
+                    // Nothing cached below it, so nothing to refresh, unless a missing
+                    // item turns out to have moved into it (checked below).
+                    skipped.append((child.remotePath, child.ocId))
+                    continue
+                }
                 let current = snapshot.childDirectoryEtags[child.ocId] ?? ""
                 if full || current.isEmpty || known != current {
                     queue.append((child.remotePath, child.ocId))
                 }
             }
         }
+        if !missing.isEmpty {
+            // A missing item may have moved into a folder that was never opened.
+            // List those folders before deleting anything, so a move stays a move.
+            for folder in skipped where !visited.contains(folder.ocId) {
+                try Task.checkCancellation()
+                visited.insert(folder.ocId)
+                do {
+                    _ = try await loadDirectory(path: folder.path, parent: folder.ocId, webdav: webdav, database: database)
+                } catch WebDAVError.fileNotFound {
+                    continue
+                }
+            }
+        }
         // Apply all moves before deletions, so moving a cached folder between known
         // parents keeps its descendants and their local state.
+        var unresolvedParents = Set<String>()
         for item in missing {
             try Task.checkCancellation()
             let retirement = await fpExtension?.syncStatus.removalScope(metadata: item, database: database)
-            try await database.deleteIfUnchanged(item)
-            if let retirement { await fpExtension?.syncStatus.retireRemovedItems(retirement, database: database) }
+            let deleted = try await database.deleteIfUnchanged(item)
+            var kept: ItemMetadata?
+            if !deleted { kept = await database.itemMetadata(ocId: item.ocId) }
+            if kept == nil {
+                if let retirement { await fpExtension?.syncStatus.retireRemovedItems(retirement, database: database) }
+            } else if kept?.parentOcId == item.parentOcId {
+                // Changed locally while we were listing: retry this folder next time.
+                unresolvedParents.insert(item.parentOcId)
+            }
         }
         // Only now is everything below these folders known to be current.
-        try await database.rememberListedDirectories(listed, fullRefresh: full)
+        try await database.rememberListedDirectories(listed.filter { !unresolvedParents.contains($0.ocId) }, fullRefresh: full)
     }
 
     func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
@@ -305,6 +342,29 @@ class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
             } catch {
                 completionHandler(nil)
             }
+        }
+    }
+}
+
+/// Runs working-set refreshes of the same database one after another. A caller
+/// that is cancelled cancels its own run; queued runs still execute in order.
+private actor WorkingSetRefreshGate {
+    static let shared = WorkingSetRefreshGate()
+    private var tails: [ObjectIdentifier: Task<Void, Error>] = [:]
+
+    func serialized(_ key: ObjectIdentifier, _ operation: @escaping () async throws -> Void) async throws {
+        let previous = tails[key]
+        let task = Task<Void, Error> {
+            if let previous { _ = await previous.result }
+            try Task.checkCancellation()
+            try await operation()
+        }
+        tails[key] = task
+        defer { if tails[key] == task { tails[key] = nil } }
+        try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
         }
     }
 }

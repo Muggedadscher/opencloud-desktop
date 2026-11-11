@@ -77,6 +77,9 @@ FileProvider::FileProvider(QObject *parent, const QString &appGroupIdentifier)
         Q_EMIT statusChanged();
     });
     connect(_domainManager.get(), &FileProviderDomainManager::dirtyUserDataPreserved, this, [](const QString &, const QString &path) {
+        if (!isOcApp()) {
+            return;
+        }
         ocApp()->systemNotificationManager()->notify({QCoreApplication::translate("FileProvider", "Unsynchronized files kept"),
             QCoreApplication::translate("FileProvider", "A removed location still had changes that were not uploaded. They were saved to %1.").arg(path),
             QIcon()});

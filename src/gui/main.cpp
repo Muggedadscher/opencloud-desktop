@@ -505,13 +505,22 @@ int main(int argc, char **argv)
             // An existing installation with configured sync folders keeps syncing them
             // until the user explicitly switches to on-demand files in Settings.
             // Switching silently would leave the old folders on disk without syncing.
+            // Installations that already used on-demand files (this fork never wrote the
+            // mode explicitly and keeps old folder entries) have a FileProvider domain history.
             auto settings = ConfigFile::makeQSettings();
-            if (!settings.contains(QStringLiteral("macOS/traditionalFolderSync")) && settings.value(QStringLiteral("Folders/size"), 0).toInt() > 0) {
+            const bool usedOnDemandBefore = !settings.value(QStringLiteral("FileProvider/RegisteredDomains")).toStringList().isEmpty()
+                || settings.value(QStringLiteral("FileProvider/DomainHistoryKnown"), false).toBool();
+            if (!settings.contains(QStringLiteral("macOS/traditionalFolderSync")) && !usedOnDemandBefore
+                && settings.value(QStringLiteral("Folders/size"), 0).toInt() > 0) {
                 ConfigFile().setTraditionalFolderSync(true);
                 keptTraditionalSync = true;
             }
         }
         useFileProvider = Mac::FileProvider::fileProviderAvailable() && !ConfigFile().traditionalFolderSync();
+        if (useFileProvider && !ConfigFile::makeQSettings().contains(QStringLiteral("macOS/traditionalFolderSync"))) {
+            // Record the mode in effect so later versions never have to guess it.
+            ConfigFile().setTraditionalFolderSync(false);
+        }
         if (!useFileProvider) {
             if (auto result = Mac::FileProvider::prepareForFolderSync(); !result) {
                 QMessageBox::critical(nullptr, QCoreApplication::translate("main", "Could not switch sync mode"), result.error());
