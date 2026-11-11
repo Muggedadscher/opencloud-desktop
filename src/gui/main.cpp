@@ -16,6 +16,7 @@
 
 #include "accountmanager.h"
 #include "common/restartmanager.h"
+#include "gui/notifications/systemnotificationmanager.h"
 #include "gui/application.h"
 #include "gui/folderman.h"
 #include "gui/guiutility.h"
@@ -499,6 +500,17 @@ int main(int argc, char **argv)
 
         bool useFileProvider = false;
 #ifdef Q_OS_MACOS
+        bool keptTraditionalSync = false;
+        {
+            // An existing installation with configured sync folders keeps syncing them
+            // until the user explicitly switches to on-demand files in Settings.
+            // Switching silently would leave the old folders on disk without syncing.
+            auto settings = ConfigFile::makeQSettings();
+            if (!settings.contains(QStringLiteral("macOS/traditionalFolderSync")) && settings.value(QStringLiteral("Folders/size"), 0).toInt() > 0) {
+                ConfigFile().setTraditionalFolderSync(true);
+                keptTraditionalSync = true;
+            }
+        }
         useFileProvider = Mac::FileProvider::fileProviderAvailable() && !ConfigFile().traditionalFolderSync();
         if (!useFileProvider) {
             if (auto result = Mac::FileProvider::prepareForFolderSync(); !result) {
@@ -572,6 +584,18 @@ int main(int argc, char **argv)
 
         // Now that everything is up and running, start accepting connections/requests from the shell integration.
         folderManager->socketApi()->startShellIntegration();
+
+#ifdef Q_OS_MACOS
+        if (keptTraditionalSync && Mac::FileProvider::fileProviderAvailable()) {
+            QTimer::singleShot(3000, ocApp.get(), []() {
+                OCC::ocApp()->systemNotificationManager()->notify({QCoreApplication::translate("main", "On-demand files available"),
+                    QCoreApplication::translate("main",
+                        "Your existing sync folders keep syncing as before. To download files only when you open them, "
+                        "switch to on-demand files in Settings > General. Let the current sync finish first."),
+                    QIcon()});
+            });
+        }
+#endif
 
 #ifdef Q_OS_MAC
         // Check if Finder extension is enabled on first launch or after upgrade
