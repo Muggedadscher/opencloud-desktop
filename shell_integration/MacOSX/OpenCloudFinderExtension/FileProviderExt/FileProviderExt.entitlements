@@ -8,8 +8,8 @@
     <array>
         <!-- Note: $(TeamIdentifierPrefix) should be expanded by Xcode during build.
              For manual signing without Xcode, use the literal Team ID prefix.
-            Example: <APPLE_TEAM_ID>.eu.opencloud.desktop -->
-        <string>$(TeamIdentifierPrefix)eu.opencloud.desktop</string>
+            Example: <APPLE_TEAM_ID>.eu.opencloud.desktop (beta: .eu.opencloud.desktop.beta) -->
+        <string>$(TeamIdentifierPrefix)$(OC_APPLICATION_REV_DOMAIN)</string>
     </array>
     <key>com.apple.security.network.client</key>
     <true/>

@@ -8,7 +8,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>$(SOCKETAPI_TEAM_IDENTIFIER_PREFIX)eu.opencloud.desktop</string>
+		<string>$(TeamIdentifierPrefix)$(OC_APPLICATION_REV_DOMAIN)</string>
 	</array>
 </dict>
 </plist>
