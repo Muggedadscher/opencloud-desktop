@@ -22,6 +22,15 @@
     <string>$(OC_APPLICATION_BUILD_VERSION)</string>
     <key>LSMinimumSystemVersion</key>
     <string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+    <key>CFBundleIcons</key>
+    <dict>
+        <key>CFBundlePrimaryIcon</key>
+        <dict>
+            <!-- Finder sidebar icon of the File Provider domain (custom symbol in Assets.xcassets). -->
+            <key>CFBundleSymbolName</key>
+            <string>opencloud</string>
+        </dict>
+    </dict>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionFileProviderDocumentGroup</key>

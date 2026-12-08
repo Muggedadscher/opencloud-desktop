@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!--Custom SF Symbol for the Finder sidebar, generated from src/resources/theme/mask-systray/ocl-ui_logo-hex#000.svg-->
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="3300" height="2200">
+ <g id="Notes">
+  <text style="stroke:none;fill:black;font-family:sans-serif;font-size:13;" transform="matrix(1 0 0 1 263 322)">Template v.3.0</text>
+  <text id="template-version" style="stroke:none;fill:black;font-family:sans-serif;font-size:13;" transform="matrix(1 0 0 1 2952 322)">Template v.3.0</text>
+ </g>
+ <g id="Guides">
+  <path id="Baseline-S" d="M289.248 696L2917.72 696" style="fill:none;stroke:#27AAE1;stroke-width:0.5;"/>
+  <path id="Capline-S" d="M289.248 625.541L2917.72 625.541" style="fill:none;stroke:#27AAE1;stroke-width:0.5;"/>
+  <path id="Baseline-M" d="M289.248 1126L2917.72 1126" style="fill:none;stroke:#27AAE1;stroke-width:0.5;"/>
+  <path id="Capline-M" d="M289.248 1055.54L2917.72 1055.54" style="fill:none;stroke:#27AAE1;stroke-width:0.5;"/>
+  <path id="Baseline-L" d="M289.248 1556L2917.72 1556" style="fill:none;stroke:#27AAE1;stroke-width:0.5;"/>
+  <path id="Capline-L" d="M289.248 1485.54L2917.72 1485.54" style="fill:none;stroke:#27AAE1;stroke-width:0.5;"/>
+  <path id="left-margin-Regular-M" d="M1385.000 1030L1385.000 1150" style="fill:none;stroke:#00AEEF;stroke-width:0.5;"/>
+  <path id="right-margin-Regular-M" d="M1464.823 1030L1464.823 1150" style="fill:none;stroke:#00AEEF;stroke-width:0.5;"/>
+ </g>
+ <g id="Symbols">
+  <g id="Regular-M">
+   <path d="M1424.880 1112.177 L1428.589 1110.040 L1428.589 1094.577 L1441.845 1086.909 L1441.845 1082.634 L1438.199 1080.497 L1424.817 1088.229 L1411.617 1080.623 L1407.909 1082.760 L1407.909 1087.034 L1421.234 1094.703 L1421.234 1110.040 Z"/>
+   <path d="M1458.823 1067.549 L1424.880 1048.000 L1391.000 1067.549 L1391.000 1076.097 L1424.880 1056.549 L1458.823 1076.097 Z"/>
+   <path d="M1458.823 1107.903 L1424.880 1127.458 L1391.000 1107.903 L1391.000 1116.458 L1424.880 1136.000 L1458.823 1116.458 Z"/>
+  </g>
+ </g>
+</svg>
