@@ -47,6 +47,15 @@ static QString domainIdentifierFromAccount(const Account *account)
     return account->uuid().toString(QUuid::WithoutBraces);
 }
 
+// One Finder location per account: only the personal space is offered.
+// Shares and project spaces stay available in the web interface. Domains of
+// other spaces are treated like removed spaces, so they are cleaned up while
+// unsynchronized files are preserved.
+static bool isOfferedSpace(const GraphApi::Space *space)
+{
+    return space && !space->disabled() && space->drive().getDriveType() == QLatin1String("personal");
+}
+
 static QString domainDisplayNameFromAccount(const Account *account)
 {
     if (!account) {
@@ -529,10 +538,7 @@ void FileProviderDomainManager::reconcileSpaces(const AccountState *accountState
         if (space->disabled() || !space->webdavUrl().isValid() || space->webdavUrl().isEmpty()) {
             continue;
         }
-        // One Finder location per account: only the personal space is offered.
-        // Shares and project spaces stay available in the web interface. Their
-        // previously registered domains are removed below, preserving unsynced files.
-        if (space->drive().getDriveType() != QLatin1String("personal")) {
+        if (!isOfferedSpace(space)) {
             continue;
         }
         desired.insert(fileProviderDomainIdentifier(accountState->account()->uuid(), space->id(), space->drive().getDriveType() == QLatin1String("personal")));
@@ -572,8 +578,7 @@ GraphApi::Space *FileProviderDomainManager::spaceFromDomainIdentifier(const QStr
         return nullptr;
     }
     for (auto *space : account->account()->spacesManager()->spaces()) {
-        if (!space->disabled()
-            && (identity->spaceId.isEmpty() ? space->drive().getDriveType() == QLatin1String("personal") : space->id() == identity->spaceId)) {
+        if (isOfferedSpace(space) && (identity->spaceId.isEmpty() || space->id() == identity->spaceId)) {
             return space;
         }
     }
