@@ -129,6 +129,7 @@ if ( APPLE )
          /System/Library/Frameworks/Foundation.framework
          /System/Library/Frameworks/AppKit.framework
          /System/Library/Frameworks/IOKit.framework
+         /System/Library/Frameworks/ServiceManagement.framework
     )
 endif()
 

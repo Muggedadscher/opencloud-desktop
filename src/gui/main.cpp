@@ -617,6 +617,10 @@ int main(int argc, char **argv)
             const QString lastPromptVersion = settings.value(QStringLiteral("finderExtensionPromptVersion")).toString();
             const QString currentVersion = Version::versionWithBuildNumber().toString();
 
+            // Not needed with on-demand files: the File Provider extension handles Finder there.
+            if (FolderMan::instance()->useFileProvider()) {
+                return;
+            }
             if (!Utility::isFinderSyncExtensionEnabled() && lastPromptVersion != currentVersion) {
                 // Remember that we prompted for this version
                 settings.setValue(QStringLiteral("finderExtensionPromptVersion"), currentVersion);

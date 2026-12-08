@@ -29,8 +29,8 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/CoreServices.h>
-#import <Foundation/NSFileManager.h>
-#import <Foundation/NSUserDefaults.h>
+#import <Foundation/Foundation.h>
+#import <ServiceManagement/ServiceManagement.h>
 
 #include <sys/sysctl.h>
 
@@ -108,10 +108,8 @@ static Result<NSDictionary *, QString> readPlistFromFile(NSString *plistFile)
     }
 }
 
-bool Utility::hasLaunchOnStartup(const QString &appName)
+static bool hasLegacyLaunchOnStartup()
 {
-    Q_UNUSED(appName)
-
     @autoreleasepool {
         NSFileManager *fileManager = [NSFileManager defaultManager];
         NSString *appIdentifier = QCoreApplication::organizationDomain().toNSString();
@@ -150,6 +148,71 @@ bool Utility::hasLaunchOnStartup(const QString &appName)
     return false;
 }
 
+static NSString *legacyLaunchAgentPath()
+{
+    return [NSHomeDirectory() stringByAppendingFormat:@"/Library/LaunchAgents/%@.plist", QCoreApplication::organizationDomain().toNSString()];
+}
+
+// Only an app bundle whose bundle identifier is our organization domain can register itself as a login item.
+// Everything else (test binaries, command line tools) keeps using the launch agent plist.
+API_AVAILABLE(macos(13.0)) static bool canUseLoginItemService()
+{
+    NSBundle *bundle = [NSBundle mainBundle];
+    NSString *bundleIdentifier = bundle.bundleIdentifier;
+    return bundleIdentifier != nil && [bundleIdentifier isEqualToString:QCoreApplication::organizationDomain().toNSString()] &&
+        [bundle.bundlePath.pathExtension isEqualToString:@"app"];
+}
+
+// Removes the launch agent plist written by older versions, but only if it is ours:
+// its label is our organization domain and it starts this very executable.
+static void removeOwnLegacyLaunchAgent()
+{
+    @autoreleasepool {
+        NSString *plistFile = legacyLaunchAgentPath();
+        if (![[NSFileManager defaultManager] fileExistsAtPath:plistFile]) {
+            return;
+        }
+        auto maybePlist = readPlistFromFile(plistFile);
+        if (!maybePlist) {
+            qCInfo(lcUtility) << "Not removing unreadable launch agent" << QString::fromNSString(plistFile);
+            return;
+        }
+        NSDictionary *plist = *maybePlist;
+        id label = plist[@"Label"];
+        id program = plist[@"Program"];
+        if (![label isKindOfClass:[NSString class]] || ![label isEqualToString:QCoreApplication::organizationDomain().toNSString()]
+            || ![program isKindOfClass:[NSString class]] ||
+            [QCoreApplication::applicationFilePath().toNSString() compare:program options:NSCaseInsensitiveSearch] != NSOrderedSame) {
+            qCInfo(lcUtility) << "Launch agent" << QString::fromNSString(plistFile) << "belongs to another installation, leaving it alone";
+            return;
+        }
+        NSError *error = nil;
+        if ([[NSFileManager defaultManager] removeItemAtPath:plistFile error:&error]) {
+            qCInfo(lcUtility) << "Removed legacy launch agent" << QString::fromNSString(plistFile);
+        } else {
+            qCWarning(lcUtility) << "Failed to remove legacy launch agent" << QString::fromNSString(plistFile)
+                                 << QString::fromNSString(error.localizedDescription);
+        }
+    }
+}
+
+bool Utility::hasLaunchOnStartup(const QString &appName)
+{
+    Q_UNUSED(appName)
+
+    if (@available(macOS 13.0, *)) {
+        if (canUseLoginItemService()) {
+            if (SMAppService.mainAppService.status == SMAppServiceStatusEnabled) {
+                return true;
+            }
+            // A launch agent left by an older version still counts as wanted, so that callers which
+            // re-apply the current state (e.g. the settings dialog) migrate it instead of turning it off.
+            return hasLegacyLaunchOnStartup();
+        }
+    }
+    return hasLegacyLaunchOnStartup();
+}
+
 static Result<void, QString> writeNewPlistFile(NSString *plistFile, NSString *fullPath, bool enable)
 {
     NSDictionary *plistTemplate =
@@ -181,6 +244,42 @@ void Utility::setLaunchOnStartup(const QString &appName, const QString &guiName,
 {
     Q_UNUSED(appName)
     Q_UNUSED(guiName)
+
+    if (@available(macOS 13.0, *)) {
+        if (canUseLoginItemService()) {
+            SMAppService *service = SMAppService.mainAppService;
+            NSError *error = nil;
+            bool ok = true;
+            if (enable) {
+                if (service.status != SMAppServiceStatusEnabled) {
+                    ok = [service registerAndReturnError:&error];
+                    if (ok) {
+                        qCInfo(lcUtility) << "Registered login item";
+                    }
+                }
+            } else if (service.status == SMAppServiceStatusEnabled || service.status == SMAppServiceStatusRequiresApproval) {
+                ok = [service unregisterAndReturnError:&error];
+                if (ok) {
+                    qCInfo(lcUtility) << "Unregistered login item";
+                }
+            }
+            if (ok) {
+                removeOwnLegacyLaunchAgent();
+                return;
+            }
+            if (enable && service.status == SMAppServiceStatusRequiresApproval) {
+                // The user switched the login item off in System Settings: respect that and let them
+                // switch it back on there instead of sneaking in a launch agent.
+                qCInfo(lcUtility) << "Login item needs approval in System Settings";
+                removeOwnLegacyLaunchAgent();
+                [SMAppService openSystemSettingsLoginItems];
+                return;
+            }
+            // Keep the launch agent as a fallback, so the client still starts at login.
+            qCWarning(lcUtility) << "Login item" << (enable ? "registration" : "removal") << "failed:" << QString::fromNSString(error.localizedDescription)
+                                 << "- falling back to the launch agent";
+        }
+    }
 
     @autoreleasepool {
         NSFileManager *fileManager = [NSFileManager defaultManager];

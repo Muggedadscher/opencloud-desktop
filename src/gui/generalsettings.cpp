@@ -191,6 +191,13 @@ void GeneralSettings::reloadConfig()
 #ifdef Q_OS_MAC
 void GeneralSettings::updateFinderExtensionButton()
 {
+    // The Finder Sync extension only serves classic sync folders. With on-demand files the
+    // File Provider extension shows the status in Finder, so there is nothing to enable here.
+    if (FolderMan::instance()->useFileProvider()) {
+        _ui->finderExtensionButton->setVisible(false);
+        return;
+    }
+    _ui->finderExtensionButton->setVisible(true);
     bool enabled = Utility::isFinderSyncExtensionEnabled();
     if (enabled) {
         _ui->finderExtensionButton->setText(tr("Finder Integration (Enabled)"));

@@ -174,6 +174,12 @@ Application::Application(const QString &displayLanguage, bool debugMode)
 
     // Initialize FileProvider integration (registers domains for logged-in accounts)
     Mac::FileProvider::instance();
+
+    // Move an autostart entry written by an older version (launch agent) to the login item service.
+    // Only re-applies the current state, it never switches autostart on by itself.
+    if (Utility::hasLaunchOnStartup(Resources::JsonTheme::instance().applicationName())) {
+        Utility::setLaunchOnStartup(Resources::JsonTheme::instance().applicationName(), Resources::JsonTheme::instance().applicationDisplayName(), true);
+    }
 #endif
 #ifdef Q_OS_WIN
     // update the existing sidebar entries
