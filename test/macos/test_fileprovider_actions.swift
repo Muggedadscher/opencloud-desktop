@@ -145,6 +145,10 @@ private final class ActionDAVProtocol: URLProtocol {
         precondition(!release.evaluate(with: ["fileproviderItems": [plain]]), "Only kept items offer removing the offline status")
         precondition(release.evaluate(with: ["fileproviderItems": [keptItem(plain), keptItem(folder)]]), "Kept items offer removing the offline status")
         precondition(keptItem(plain).contentPolicy == .downloadEagerlyAndKeepDownloaded, "The stored policy reaches the item")
+        // Items cached by macOS before the offline keys existed only carry the browser-action keys.
+        let cached: [String: Any] = ["userInfo": ["openCloudActions": true]]
+        precondition(keep.evaluate(with: ["fileproviderItems": [cached]]), "Cached items without the offline key offer keeping offline")
+        precondition(!release.evaluate(with: ["fileproviderItems": [cached]]), "Cached items without the offline key are not kept offline")
 
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("fileprovider-action-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temporary) }

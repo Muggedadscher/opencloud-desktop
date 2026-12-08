@@ -87,7 +87,8 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
         ["openCloudActions": metadata != nil && !itemIsTrashed,
          "openCloudCanShowVersions": metadata != nil && !itemIsTrashed && metadata?.isDirectory == false,
          "openCloudCanShare": metadata != nil && !itemIsTrashed && (metadata?.permissions.uppercased().contains("R") ?? false),
-         "openCloudCanKeepOffline": metadata != nil && !itemIsTrashed,
+         // Items macOS cached before this key existed lack it; the activation
+         // rules therefore treat a missing value as "not kept offline".
          "openCloudKeptOffline": contentPolicy == .downloadEagerlyAndKeepDownloaded]
     }
 
