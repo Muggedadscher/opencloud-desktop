@@ -159,6 +159,10 @@ Desktop-Client zur Dateisynchronisierung.</translation>
         <source>--logfile and --logdir are mutually exclusive</source>
         <translation>--logfile und --logdir schließen sich gegenseitig aus.</translation>
     </message>
+    <message>
+        <source>Remove all FileProvider domains (Finder sidebar locations) and exit. Use to clean up orphaned domains.</source>
+        <translation>Alle FileProvider-Domains (Orte in der Finder-Seitenleiste) entfernen und beenden. Zum Aufräumen verwaister Domains.</translation>
+    </message>
 </context>
 <context>
     <name>Credentials</name>
@@ -287,6 +291,10 @@ Desktop-Client zur Dateisynchronisierung.</translation>
         <location filename="../src/gui/qml/FolderDelegate.qml" line="444"/>
         <source>You are synchronizing %1 out of %2 Spaces</source>
         <translation>%1 von %2 Spaces werden synchronisiert</translation>
+    </message>
+    <message>
+        <source>Files are available on demand in Finder. To download selected folders locally, enable traditional folder sync in Settings.</source>
+        <translation>Dateien werden im Finder bei Bedarf geladen. Um ausgewählte Ordner lokal herunterzuladen, aktivieren Sie in den Einstellungen die klassische Ordnersynchronisation.</translation>
     </message>
 </context>
 <context>
@@ -1310,6 +1318,42 @@ Das bedeutet, dass der Synchronisierungs-Client möglicherweise lokale Veränder
         <location filename="../src/gui/generalsettings.cpp" line="163"/>
         <source>(use default)</source>
         <translation>(Standard verwenden)</translation>
+    </message>
+    <message>
+        <source>File synchronization</source>
+        <translation>Dateisynchronisation</translation>
+    </message>
+    <message>
+        <source>Use traditional folder sync</source>
+        <translation>Klassische Ordnersynchronisation verwenden</translation>
+    </message>
+    <message>
+        <source>By default, files download on demand in Finder. Traditional folder sync disables on-demand files and downloads your selected folders locally. Changes take effect after restarting the app. Existing local files and folder settings are kept.</source>
+        <translation>Standardmäßig werden Dateien im Finder erst bei Bedarf geladen. Die klassische Ordnersynchronisation schaltet das ab und lädt die ausgewählten Ordner vollständig herunter. Änderungen gelten nach einem Neustart der App. Vorhandene lokale Dateien und Ordnereinstellungen bleiben erhalten.</translation>
+    </message>
+    <message>
+        <source>Restart to apply sync mode</source>
+        <translation>Neu starten, um den Synchronisationsmodus zu übernehmen</translation>
+    </message>
+    <message>
+        <source>Finder Integration...</source>
+        <translation>Finder-Integration …</translation>
+    </message>
+    <message>
+        <source>Configure Finder overlay icons and context menu integration</source>
+        <translation>Statussymbole und Kontextmenü im Finder einrichten</translation>
+    </message>
+    <message>
+        <source>On-demand files are not available in this installation. Traditional folder sync is active.</source>
+        <translation>Dateien bei Bedarf sind in dieser Installation nicht verfügbar. Die klassische Ordnersynchronisation ist aktiv.</translation>
+    </message>
+    <message>
+        <source>Finder Integration (Enabled)</source>
+        <translation>Finder-Integration (aktiv)</translation>
+    </message>
+    <message>
+        <source>Finder Integration (Disabled)</source>
+        <translation>Finder-Integration (inaktiv)</translation>
     </message>
 </context>
 <context>
@@ -2679,6 +2723,10 @@ Beachten Sie, dass die Verwendung von Protokollierungsoptionen in der Befehlszei
         <source>Quit</source>
         <translation>Beenden</translation>
     </message>
+    <message>
+        <source>On-demand sync</source>
+        <translation>Dateien bei Bedarf</translation>
+    </message>
 </context>
 <context>
     <name>OCC::Theme</name>
@@ -2839,6 +2887,10 @@ Beachten Sie, dass die Verwendung von Protokollierungsoptionen in der Befehlszei
         <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.cpp" line="43"/>
         <source>Sync location not supported</source>
         <translation>Synchronisierungspfad wird nicht unterstützt</translation>
+    </message>
+    <message>
+        <source>You&apos;re all set! Your files will be available on demand in Finder.</source>
+        <translation>Alles bereit! Ihre Dateien sind im Finder verfügbar und werden bei Bedarf geladen.</translation>
     </message>
 </context>
 <context>
@@ -3508,6 +3560,209 @@ Beachten Sie, dass die Verwendung von Protokollierungsoptionen in der Befehlszei
         <location filename="../src/gui/main.cpp" line="172"/>
         <source>Some settings were configured in newer versions of this client and use features that are not available in this version</source>
         <translation>Einige Einstellungen wurden in einer neueren Version dieses Clients konfiguriert und nutzen Funktionen, die in dieser Version nicht verfügbar sind.</translation>
+    </message>
+</context>
+<context>
+    <name>FileProvider</name>
+    <message>
+        <source>Unsynchronized files kept</source>
+        <translation>Nicht synchronisierte Dateien aufbewahrt</translation>
+    </message>
+    <message>
+        <source>A removed location still had changes that were not uploaded. They were saved to %1.</source>
+        <translation>Ein entfernter Ort enthielt noch nicht hochgeladene Änderungen. Sie wurden unter %1 gesichert.</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Mac::FileProvider</name>
+    <message>
+        <source>The on-demand provider returned an invalid sync status.</source>
+        <translation>Der Dateianbieter hat einen ungültigen Synchronisationsstatus geliefert.</translation>
+    </message>
+    <message>
+        <source>Some on-demand files could not be synchronized.</source>
+        <translation>Einige Dateien konnten nicht synchronisiert werden.</translation>
+    </message>
+    <message>
+        <source>Traditional folder sync is enabled. Switch to on-demand files in Settings to reconnect.</source>
+        <translation>Die klassische Ordnersynchronisation ist aktiv. Wechseln Sie in den Einstellungen zu „Dateien bei Bedarf“, um die Verbindung wiederherzustellen.</translation>
+    </message>
+    <message>
+        <source>Previous on-demand domains could not be checked. Restore a compatible FileProvider extension, then switch to traditional folder sync before replacing it.</source>
+        <translation>Frühere Orte für Dateien bei Bedarf konnten nicht geprüft werden. Stellen Sie eine kompatible FileProvider-Erweiterung wieder her und wechseln Sie zur klassischen Ordnersynchronisation, bevor Sie sie ersetzen.</translation>
+    </message>
+    <message>
+        <source>Could not disconnect on-demand files for %1.</source>
+        <translation>Dateien bei Bedarf für %1 konnten nicht getrennt werden.</translation>
+    </message>
+    <message>
+        <source>Timed out while disconnecting on-demand files. Traditional folder sync has not started.</source>
+        <translation>Zeitüberschreitung beim Trennen der Dateien bei Bedarf. Die klassische Ordnersynchronisation wurde nicht gestartet.</translation>
+    </message>
+    <message>
+        <source>On-demand files need attention: %1</source>
+        <translation>Dateien bei Bedarf brauchen Aufmerksamkeit: %1</translation>
+    </message>
+    <message>
+        <source>Synchronizing on-demand files…</source>
+        <translation>Dateien werden synchronisiert …</translation>
+    </message>
+    <message>
+        <source>On-demand files are up to date</source>
+        <translation>Dateien sind auf dem neuesten Stand</translation>
+    </message>
+    <message>
+        <source>Checking on-demand sync status…</source>
+        <translation>Synchronisationsstatus wird geprüft …</translation>
+    </message>
+    <message>
+        <source>Uploading: %1</source>
+        <translation>Hochladen: %1</translation>
+    </message>
+    <message>
+        <source>Downloading: %1</source>
+        <translation>Herunterladen: %1</translation>
+    </message>
+    <message>
+        <source>Checking folders: %1</source>
+        <translation>Ordner werden geprüft: %1</translation>
+    </message>
+    <message>
+        <source>Uploaded %1 of %2</source>
+        <translation>%1 von %2 hochgeladen</translation>
+    </message>
+    <message>
+        <source>Downloaded %1 of %2</source>
+        <translation>%1 von %2 heruntergeladen</translation>
+    </message>
+    <message>
+        <source>At least %1 pending items</source>
+        <translation>Mindestens %1 ausstehende Elemente</translation>
+    </message>
+    <message>
+        <source>Pending items: %1</source>
+        <translation>Ausstehende Elemente: %1</translation>
+    </message>
+    <message>
+        <source>Waiting for macOS to report pending changes</source>
+        <translation>Warte auf ausstehende Änderungen von macOS</translation>
+    </message>
+    <message>
+        <source>Last checked: %1</source>
+        <translation>Zuletzt geprüft: %1</translation>
+    </message>
+    <message>
+        <source>Last synced: %1</source>
+        <translation>Zuletzt synchronisiert: %1</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Mac::FileProviderDomainManager</name>
+    <message>
+        <source>This account has been removed.</source>
+        <translation>Dieses Konto wurde entfernt.</translation>
+    </message>
+    <message>
+        <source>You have been signed out.</source>
+        <translation>Sie wurden abgemeldet.</translation>
+    </message>
+    <message>
+        <source>Timed out registering on-demand files.</source>
+        <translation>Zeitüberschreitung beim Einrichten der Dateien bei Bedarf.</translation>
+    </message>
+    <message>
+        <source>Could not open the on-demand domain to disconnect it.</source>
+        <translation>Der Ort für Dateien bei Bedarf konnte zum Trennen nicht geöffnet werden.</translation>
+    </message>
+    <message>
+        <source>Could not open the on-demand domain to reconnect it.</source>
+        <translation>Der Ort für Dateien bei Bedarf konnte zum erneuten Verbinden nicht geöffnet werden.</translation>
+    </message>
+    <message>
+        <source>FileProvider is unavailable on this macOS version.</source>
+        <translation>FileProvider ist in dieser macOS-Version nicht verfügbar.</translation>
+    </message>
+    <message>
+        <source>Timed out while removing FileProvider domains.</source>
+        <translation>Zeitüberschreitung beim Entfernen der FileProvider-Orte.</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Mac::FileProviderXPC</name>
+    <message>
+        <source>Could not open the on-demand domain.</source>
+        <translation>Der Ort für Dateien bei Bedarf konnte nicht geöffnet werden.</translation>
+    </message>
+    <message>
+        <source>Timed out connecting to the on-demand provider.</source>
+        <translation>Zeitüberschreitung beim Verbinden mit dem Dateianbieter.</translation>
+    </message>
+    <message>
+        <source>Could not connect to the on-demand provider: %1</source>
+        <translation>Verbindung zum Dateianbieter fehlgeschlagen: %1</translation>
+    </message>
+    <message>
+        <source>The on-demand provider returned an unexpected domain identity.</source>
+        <translation>Der Dateianbieter hat eine unerwartete Kennung gemeldet.</translation>
+    </message>
+    <message>
+        <source>Waiting for space discovery.</source>
+        <translation>Warte auf die Liste der Bereiche.</translation>
+    </message>
+    <message>
+        <source>Could not persist the on-demand credential generation.</source>
+        <translation>Der Stand der Anmeldedaten für Dateien bei Bedarf konnte nicht gespeichert werden.</translation>
+    </message>
+    <message>
+        <source>The on-demand provider did not acknowledge authentication.</source>
+        <translation>Der Dateianbieter hat die Anmeldung nicht bestätigt.</translation>
+    </message>
+    <message>
+        <source>Could not persist credential cleanup for on-demand domain %1.</source>
+        <translation>Das Entfernen der Anmeldedaten für den Ort %1 konnte nicht gespeichert werden.</translation>
+    </message>
+    <message>
+        <source>On-demand files are disconnected while account credentials are removed.</source>
+        <translation>Dateien bei Bedarf sind getrennt, solange die Anmeldedaten entfernt werden.</translation>
+    </message>
+    <message>
+        <source>Credential cleanup is pending. On-demand files are disconnected.</source>
+        <translation>Das Entfernen der Anmeldedaten steht noch aus. Dateien bei Bedarf sind getrennt.</translation>
+    </message>
+    <message>
+        <source>The on-demand provider returned an invalid sync status.</source>
+        <translation>Der Dateianbieter hat einen ungültigen Synchronisationsstatus geliefert.</translation>
+    </message>
+    <message>
+        <source>The on-demand sync status is unavailable.</source>
+        <translation>Der Synchronisationsstatus ist nicht verfügbar.</translation>
+    </message>
+</context>
+<context>
+    <name>main</name>
+    <message>
+        <source>Could not switch sync mode</source>
+        <translation>Synchronisationsmodus konnte nicht gewechselt werden</translation>
+    </message>
+    <message>
+        <source>On-demand files available</source>
+        <translation>Dateien bei Bedarf verfügbar</translation>
+    </message>
+    <message>
+        <source>Your existing sync folders keep syncing as before. To download files only when you open them, switch to on-demand files in Settings &gt; General. Let the current sync finish first.</source>
+        <translation>Ihre bestehenden Ordner werden weiter wie bisher synchronisiert. Damit Dateien erst beim Öffnen geladen werden, wechseln Sie unter Einstellungen &gt; Allgemein zu „Dateien bei Bedarf“. Lassen Sie die laufende Synchronisation vorher abschließen.</translation>
+    </message>
+    <message>
+        <source>Finder Integration</source>
+        <translation>Finder-Integration</translation>
+    </message>
+    <message>
+        <source>The Finder integration (overlay icons and context menus) is not enabled.
+
+Would you like to open System Settings to enable it?</source>
+        <translation>Die Finder-Integration (Statussymbole und Kontextmenüs) ist nicht aktiviert.
+
+Möchten Sie die Systemeinstellungen öffnen, um sie zu aktivieren?</translation>
     </message>
 </context>
 </TS>
