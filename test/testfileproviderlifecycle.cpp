@@ -419,7 +419,7 @@ private Q_SLOTS:
     void init()
     {
         scenario = Scenario{};
-        ConfigFile::makeQSettings().clear();
+        ConfigFile::makeSettings().clear();
         _suite = QStringLiteral("eu.opencloud.desktop.test.") + QUuid::createUuid().toString(QUuid::WithoutBraces);
         scenario.suite = _suite.toNSString();
         _folders = FolderMan::createInstance(true);
@@ -891,8 +891,8 @@ private Q_SLOTS:
         QVERIFY(!FileProvider::prepareForFolderSync());
         rememberFileProviderDomains({});
         QVERIFY(FileProvider::prepareForFolderSync());
-        ConfigFile::makeQSettings().clear();
-        ConfigFile::makeQSettings().setValue(QStringLiteral("Accounts/size"), 1);
+        ConfigFile::makeSettings().clear();
+        ConfigFile::makeSettings().setValue(QStringLiteral("Accounts/size"), 1);
         QVERIFY(!FileProvider::prepareForFolderSync());
     }
 

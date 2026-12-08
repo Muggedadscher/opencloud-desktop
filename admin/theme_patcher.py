@@ -130,6 +130,17 @@ class Patcher(object):
             print(f"Renaming {oldBin} to {newBin}")
             oldBin.rename(newBin)
 
+    def patchIdentifiers(self, content : str):
+        base = "eu.opencloud.desktop"
+        domain = self.organizationDomain
+        if domain.startswith(base + "."):
+            # A BETA_CHANNEL_BUILD already carries the beta identity from the build,
+            # don't append the suffix a second time.
+            pattern = re.escape(base) + "(?!" + re.escape(domain[len(base):]) + ")"
+        else:
+            pattern = re.escape(base)
+        return re.sub(pattern, lambda _: domain, content)
+
     def patchInfoPlist(self):
         infoPlist = self.bundleRoot / "Contents/Info.plist"
         content = infoPlist.read_text()
@@ -137,15 +148,22 @@ class Patcher(object):
             "<string>OpenCloud Desktop</string>": f"<string>{self.applicationDisplayName}</string>",
             "<string>OpenCloud</string>": f"<string>{self.applicationName}</string>",
         })
+        content = self.patchIdentifiers(content)
         infoPlist.write_text(content)
 
         infoPlist = self.bundleRoot / "Contents/PlugIns/FinderSyncExt.appex/Contents/Info.plist"
         content = infoPlist.read_text()
         content = Patcher.replaceAll(content, {
             "<string>OpenCloud Desktop Extensions</string>": f"<string>{self.applicationDisplayName} Extensions</string>",
-            "eu.opencloud.desktop": self.organizationDomain,
         })
+        content = self.patchIdentifiers(content)
         infoPlist.write_text(content)
+
+        # The FileProvider extension carries its bundle identifier and App Group
+        # (AppGroupIdentifier, NSExtensionFileProviderDocumentGroup) in its Info.plist.
+        infoPlist = self.bundleRoot / "Contents/PlugIns/FileProviderExt.appex/Contents/Info.plist"
+        if infoPlist.exists():
+            infoPlist.write_text(self.patchIdentifiers(infoPlist.read_text()))
 
     def patchMackPkg(self):
         for script in ["macosx.pkgproj", "pre_install.sh", "post_install.sh"]:

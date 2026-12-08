@@ -25,7 +25,7 @@ class TestSyncProviderSelection : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void init() { ConfigFile::makeQSettings().clear(); }
+    void init() { ConfigFile::makeSettings().clear(); }
 
     void testPreferenceAppliesOnRestart()
     {
@@ -56,7 +56,7 @@ private Q_SLOTS:
         definition.paused = true;
         definition.setPriority(42);
         {
-            auto settings = ConfigFile::makeQSettings();
+            auto settings = ConfigFile::makeSettings();
             settings.beginWriteArray("Folders", 1);
             settings.setArrayIndex(0);
             FolderDefinition::save(settings, definition);
@@ -67,7 +67,7 @@ private Q_SLOTS:
         localFile.write("local changes");
         localFile.close();
 
-        const auto before = ConfigFile::makeQSettings();
+        const auto before = ConfigFile::makeSettings();
         QMap<QString, QVariant> saved;
         for (const auto &key : before.allKeys()) {
             saved.insert(key, before.value(key));
@@ -84,7 +84,7 @@ private Q_SLOTS:
             manager->setIgnoreHiddenFiles(false);
             manager->unloadAndDeleteAllFolders();
         }
-        const auto after = ConfigFile::makeQSettings();
+        const auto after = ConfigFile::makeSettings();
         QCOMPARE(after.allKeys(), saved.keys());
         for (auto it = saved.cbegin(); it != saved.cend(); ++it) {
             QCOMPARE(after.value(it.key()), it.value());
@@ -102,7 +102,7 @@ private Q_SLOTS:
         FolderDefinition definition(account->uuid(), QUrl(QStringLiteral("https://example.org/dav")), {}, {});
         definition.setLocalPath(QStringLiteral("/saved/folder"));
         {
-            auto settings = ConfigFile::makeQSettings();
+            auto settings = ConfigFile::makeSettings();
             settings.beginWriteArray("Folders", 1);
             settings.setArrayIndex(0);
             FolderDefinition::save(settings, definition);
@@ -113,7 +113,7 @@ private Q_SLOTS:
         AccountManager::instance()->shutdown();
         QCOMPARE(removed.count(), 1);
         QCOMPARE(deleted.count(), 0);
-        auto settings = ConfigFile::makeQSettings();
+        auto settings = ConfigFile::makeSettings();
         QCOMPARE(settings.beginReadArray("Folders"), 1);
         settings.setArrayIndex(0);
         QCOMPARE(FolderDefinition::load(settings).accountUUID(), account->uuid());
@@ -128,7 +128,7 @@ private Q_SLOTS:
         const auto account = AccountManager::instance()->addAccount(newAccount);
         const auto otherAccount = QUuid::createUuid();
         {
-            auto settings = ConfigFile::makeQSettings();
+            auto settings = ConfigFile::makeSettings();
             settings.beginWriteArray("Folders", 3);
             for (int i = 0; i < 3; ++i) {
                 settings.setArrayIndex(i);
@@ -141,7 +141,7 @@ private Q_SLOTS:
             settings.endArray();
         }
         AccountManager::instance()->deleteAccount(account);
-        auto settings = ConfigFile::makeQSettings();
+        auto settings = ConfigFile::makeSettings();
         QCOMPARE(settings.beginReadArray("Folders"), 1);
         settings.setArrayIndex(0);
         QCOMPARE(settings.value(QStringLiteral("accountUUID")).toUuid(), otherAccount);

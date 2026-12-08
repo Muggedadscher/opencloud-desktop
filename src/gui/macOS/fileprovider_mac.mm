@@ -205,7 +205,7 @@ Result<void, QString> FileProvider::prepareForFolderSync()
         }
         rememberFileProviderDomains(domainIds);
         if (!domainIds.isEmpty()) {
-            ConfigFile::makeQSettings().setValue(QStringLiteral("FileProvider/AllDomainsDisconnected"), false);
+            ConfigFile::makeSettings().setValue(QStringLiteral("FileProvider/AllDomainsDisconnected"), false);
         }
         dispatch_group_t group = dispatch_group_create();
         for (NSFileProviderDomain *domain in domains) {
@@ -235,7 +235,7 @@ Result<void, QString> FileProvider::prepareForFolderSync()
     if (!errors.isEmpty()) {
         return QStringList(errors).join(QLatin1Char('\n'));
     }
-    ConfigFile::makeQSettings().setValue(QStringLiteral("FileProvider/AllDomainsDisconnected"), true);
+    ConfigFile::makeSettings().setValue(QStringLiteral("FileProvider/AllDomainsDisconnected"), true);
     return {};
 }
 

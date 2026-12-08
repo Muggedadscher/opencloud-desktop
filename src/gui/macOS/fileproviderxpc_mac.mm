@@ -14,6 +14,7 @@
 
 #include "gui/guiutility.h"
 #include "libsync/theme.h"
+#include "resources/jsontheme.h"
 #include "macOS/fileprovider.h"
 #include "macOS/fileproviderdomainidentity.h"
 #include "macOS/fileproviderdomainmanager.h"
@@ -51,7 +52,7 @@ static NSString *credentialSuiteIdentifier(const QString &appGroupIdentifier)
                                                    : appGroupIdentifier.toNSString();
     if (!suite.length) {
         const auto directory = QFileInfo(OCC::Utility::socketApiSocketPath()).dir();
-        suite = (directory.absolutePath().contains(QStringLiteral("/Group Containers/")) ? directory.dirName() : OCC::Theme::instance()->orgDomainName())
+        suite = (directory.absolutePath().contains(QStringLiteral("/Group Containers/")) ? directory.dirName() : OCC::Resources::JsonTheme::instance().organizationDomain())
                     .toNSString();
     }
     return suite;

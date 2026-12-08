@@ -7,14 +7,14 @@ namespace OCC::Mac {
 
 inline void rememberFileProviderDomains(const QStringList &domains)
 {
-    auto settings = ConfigFile::makeQSettings();
+    auto settings = ConfigFile::makeSettings();
     settings.setValue(QStringLiteral("FileProvider/DomainHistoryKnown"), true);
     settings.setValue(QStringLiteral("FileProvider/RegisteredDomains"), domains);
 }
 
 inline void rememberActiveFileProviderDomain(const QString &domain)
 {
-    auto settings = ConfigFile::makeQSettings();
+    auto settings = ConfigFile::makeSettings();
     auto domains = settings.value(QStringLiteral("FileProvider/RegisteredDomains")).toStringList();
     if (!domains.contains(domain)) {
         domains.append(domain);
@@ -25,7 +25,7 @@ inline void rememberActiveFileProviderDomain(const QString &domain)
 
 inline bool canStartFolderSyncWithoutFileProvider()
 {
-    auto settings = ConfigFile::makeQSettings();
+    auto settings = ConfigFile::makeSettings();
     if (settings.value(QStringLiteral("FileProvider/AllDomainsDisconnected"), false).toBool()) {
         return true;
     }

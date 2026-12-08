@@ -221,7 +221,7 @@ void FolderMan::saveFolders()
     if (_useFileProvider) {
         return;
     }
-    auto settings = ConfigFile::makeQSettings();
+    auto settings = ConfigFile::makeSettings();
     settings.remove(foldersC());
     settings.beginWriteArray(foldersC(), _folders.size());
     int i = 0;
@@ -329,7 +329,7 @@ void FolderMan::slotRemoveFoldersForAccount(const AccountStatePtr &accountState)
 {
     if (_useFileProvider) {
         // Inactive folders are still saved. Remove only this account's definitions.
-        auto settings = ConfigFile::makeQSettings();
+        auto settings = ConfigFile::makeSettings();
         // Loading a FolderDefinition prepares its VFS plugin. Keep inactive
         // records opaque so deleting an account cannot activate another provider
         // or migrate settings for accounts that remain configured.

@@ -510,7 +510,7 @@ int main(int argc, char **argv)
             // Switching silently would leave the old folders on disk without syncing.
             // Installations that already used on-demand files (this fork never wrote the
             // mode explicitly and keeps old folder entries) have a FileProvider domain history.
-            auto settings = ConfigFile::makeQSettings();
+            auto settings = ConfigFile::makeSettings();
             const bool usedOnDemandBefore = !settings.value(QStringLiteral("FileProvider/RegisteredDomains")).toStringList().isEmpty()
                 || settings.value(QStringLiteral("FileProvider/DomainHistoryKnown"), false).toBool();
             if (!settings.contains(QStringLiteral("macOS/traditionalFolderSync")) && !usedOnDemandBefore
@@ -520,7 +520,7 @@ int main(int argc, char **argv)
             }
         }
         useFileProvider = Mac::FileProvider::fileProviderAvailable() && !ConfigFile().traditionalFolderSync();
-        if (useFileProvider && !ConfigFile::makeQSettings().contains(QStringLiteral("macOS/traditionalFolderSync"))) {
+        if (useFileProvider && !ConfigFile::makeSettings().contains(QStringLiteral("macOS/traditionalFolderSync"))) {
             // Record the mode in effect so later versions never have to guess it.
             ConfigFile().setTraditionalFolderSync(false);
         }
@@ -613,7 +613,7 @@ int main(int argc, char **argv)
         // Check if Finder extension is enabled on first launch or after upgrade
         // Show a prompt to the user if it's not enabled
         QTimer::singleShot(2000, ocApp.get(), []() {
-            auto settings = ConfigFile::makeQSettings();
+            auto settings = ConfigFile::makeSettings();
             const QString lastPromptVersion = settings.value(QStringLiteral("finderExtensionPromptVersion")).toString();
             const QString currentVersion = Version::versionWithBuildNumber().toString();
 
