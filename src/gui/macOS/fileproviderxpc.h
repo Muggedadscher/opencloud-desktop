@@ -64,6 +64,10 @@ namespace Mac {
          * @brief Send authentication to a specific FileProvider domain.
          */
         void authenticateFileProviderDomain(QString domainIdentifier);
+        /**
+         * @brief Send authentication only if it differs from what the connected extension acknowledged.
+         */
+        void authenticateFileProviderDomainIfChanged(const QString &domainIdentifier);
 
         /**
          * @brief Remove authentication from a specific FileProvider domain.
@@ -96,7 +100,8 @@ namespace Mac {
 
     private:
         void clearConnections();
-        void authenticateAccountDomains(const QUuid &account);
+        void authenticateAccountDomains(const QUuid &account, bool onlyIfChanged = false);
+        void sendConfiguration(QString domainIdentifier, bool onlyIfChanged);
         void finishClearingAccount(const QString &domainIdentifier, bool success);
         QHash<QString, QList<std::function<void(bool)>>> _cleanupCallbacks;
         QSet<QString> _recordedRemovals;

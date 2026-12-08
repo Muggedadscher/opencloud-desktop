@@ -864,6 +864,27 @@ private Q_SLOTS:
         QTRY_COMPARE(second, 1);
     }
 
+    void testSpacesRefreshSkipsUnchangedConfiguration()
+    {
+        const auto account = createAccount();
+        QTRY_VERIFY(account->account()->spacesManager()->isReady());
+        const auto id = account->account()->uuid().toString(QUuid::WithoutBraces);
+        addExisting(id);
+        FileProviderXPC xpc(nullptr, _suite);
+        FileProviderDomainManager domains(nullptr, &xpc);
+        connect(&domains, &FileProviderDomainManager::domainSetupComplete, &xpc, &FileProviderXPC::connectToFileProviderDomains);
+        domains.start();
+        QTRY_COMPARE(scenario.configuredPaths.size(), 1);
+        scenario.holdConfiguration = true;
+        // A periodic spaces refresh with an unchanged configuration sends nothing.
+        Q_EMIT account->account()->spacesManager()->updated();
+        QTest::qWait(20);
+        QCOMPARE(scenario.configurationRequests.count, 0UL);
+        // Explicit authentication still resends.
+        xpc.authenticateFileProviderDomain(id);
+        QCOMPARE(scenario.configurationRequests.count, 1UL);
+    }
+
     void testDelayedConfigurationCannotRestoreSignedOutCredentials()
     {
         const auto account = createAccount();

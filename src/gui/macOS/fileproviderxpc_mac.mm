@@ -110,7 +110,8 @@ FileProviderXPC::FileProviderXPC(QObject *parent, const QString &appGroupIdentif
         connect(state.data(), &AccountState::stateChanged, this, &FileProviderXPC::slotAccountStateChanged, Qt::UniqueConnection);
         const auto accountId = state->account()->uuid();
         connect(state->account().data(), &Account::credentialsFetched, this, [this, accountId] { authenticateAccountDomains(accountId); });
-        connect(state->account()->spacesManager(), &GraphApi::SpacesManager::updated, this, [this, accountId] { authenticateAccountDomains(accountId); });
+        // Spaces are refreshed every 30 s; only changes need to reach the extension.
+        connect(state->account()->spacesManager(), &GraphApi::SpacesManager::updated, this, [this, accountId] { authenticateAccountDomains(accountId, true); });
     };
     connect(AccountManager::instance(), &AccountManager::accountAdded, this, watchAccount);
     for (const auto &state : AccountManager::instance()->accounts()) {
@@ -305,6 +306,16 @@ void FileProviderXPC::authenticateFileProviderDomains()
 
 void FileProviderXPC::authenticateFileProviderDomain(QString domainIdentifier)
 {
+    sendConfiguration(domainIdentifier, false);
+}
+
+void FileProviderXPC::authenticateFileProviderDomainIfChanged(const QString &domainIdentifier)
+{
+    sendConfiguration(domainIdentifier, true);
+}
+
+void FileProviderXPC::sendConfiguration(QString domainIdentifier, bool onlyIfChanged)
+{
     qCInfo(lcFileProviderXPC) << "Authenticating domain:" << domainIdentifier;
     if (_cleanupCallbacks.contains(domainIdentifier)) {
         return;
@@ -383,17 +394,18 @@ void FileProviderXPC::authenticateFileProviderDomain(QString domainIdentifier)
 
     NSObject<ClientCommunicationProtocol> *service = (__bridge NSObject<ClientCommunicationProtocol> *)servicePtr;
 
-    // Spaces are refreshed every 30 s and every refresh lands here. Resending an
-    // unchanged configuration would rotate the generation and rewrite the Keychain
-    // item each time, so only send what the connected extension does not have yet.
-    // The periodic credential refresh still resends unconditionally.
+    // Spaces are refreshed every 30 s. Resending an unchanged configuration on each
+    // refresh would rotate the generation and rewrite the Keychain item each time,
+    // so that path only sends what the connected extension does not have yet.
+    // Every other caller (connection, sign-in, cleanup, periodic refresh) resends.
     QCryptographicHash fingerprintHash(QCryptographicHash::Sha256);
     for (NSString *value in @[user, userId, serverUrl, password, davPath, authType]) {
         fingerprintHash.addData(QString::fromNSString(value).toUtf8());
         fingerprintHash.addData(QByteArrayView("\0", 1));
     }
     const QByteArray fingerprint = fingerprintHash.result();
-    if (!_configurationRequests.contains(domainIdentifier) && _deliveredConfigurations.value(domainIdentifier) == fingerprint) {
+    if (onlyIfChanged && !_configurationRequests.contains(domainIdentifier)
+        && _deliveredConfigurations.value(domainIdentifier) == fingerprint) {
         qCDebug(lcFileProviderXPC) << "Configuration unchanged for domain:" << domainIdentifier;
         return;
     }
@@ -483,15 +495,20 @@ void FileProviderXPC::closeConnection(const QString &domainIdentifier)
     }
 }
 
-void FileProviderXPC::authenticateAccountDomains(const QUuid &account)
+void FileProviderXPC::authenticateAccountDomains(const QUuid &account, bool onlyIfChanged)
 {
     for (const auto &domainId : _clientCommServices.keys()) {
         const auto identity = fileProviderDomainIdentity(domainId);
         if (identity && identity->account == account) {
-            authenticateFileProviderDomain(domainId);
+            if (onlyIfChanged) {
+                authenticateFileProviderDomainIfChanged(domainId);
+            } else {
+                authenticateFileProviderDomain(domainId);
+            }
         }
     }
 }
+
 
 Result<void, QString> FileProviderXPC::recordAccountRemoval(const QString &domainIdentifier, const QString &appGroupIdentifier)
 {
@@ -713,9 +730,6 @@ void FileProviderXPC::refreshCredentials()
 {
     connectToFileProviderDomains();
     qCDebug(lcFileProviderXPC) << "Periodic credential refresh for" << _clientCommServices.count() << "domains";
-    // Resend even unchanged configurations as a safety net, for example after an
-    // extension dropped its credentials without the connection being invalidated.
-    _deliveredConfigurations.clear();
     authenticateFileProviderDomains();
 }
 
