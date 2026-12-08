@@ -351,9 +351,9 @@ struct EnumeratorTests {
             _ = try await etagDB.mergeServerMetadata(ItemMetadata(from: tree[folder.remotePath + "/sub"]![1], parentOcId: folder.ocId + "-sub"))
         }
         var etagAnchor = try await etagDB.currentSyncAnchor()
-        let first = await changes(etagSet, since: etagAnchor)
-        precondition(first.error == nil)
-        etagAnchor = first.anchor!.rawValue
+        let initial = await changes(etagSet, since: etagAnchor)
+        precondition(initial.error == nil)
+        etagAnchor = initial.anchor!.rawValue
         // Nothing changed: only the root is listed.
         await server.resetListedPaths()
         let quiet = await changes(etagSet, since: etagAnchor)
