@@ -103,6 +103,8 @@ namespace Mac {
 
         QHash<QString, int> _authenticationRetries;
         QHash<QString, std::shared_ptr<bool>> _configurationRequests;
+        // Fingerprint of the configuration each connected extension acknowledged.
+        QHash<QString, QByteArray> _deliveredConfigurations;
         QHash<QString, std::shared_ptr<bool>> _statusRequests;
         QSet<QString> _statusDomains;
         QString _appGroupIdentifier;

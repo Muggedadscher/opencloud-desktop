@@ -19,6 +19,7 @@
 #include "macOS/fileproviderdomainidentity.h"
 #include "macOS/fileproviderdomainmanager.h"
 #include "macOS/fileproviderxpc.h"
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
 
@@ -372,6 +373,22 @@ void FileProviderXPC::authenticateFileProviderDomain(QString domainIdentifier)
 
     NSObject<ClientCommunicationProtocol> *service = (__bridge NSObject<ClientCommunicationProtocol> *)servicePtr;
 
+    // Spaces are refreshed every 30 s and every refresh lands here. Resending an
+    // unchanged configuration would rotate the generation and rewrite the Keychain
+    // item each time, so only send what the connected extension does not have yet.
+    // The periodic credential refresh still resends unconditionally.
+    QCryptographicHash fingerprintHash(QCryptographicHash::Sha256);
+    for (NSString *value in @[user, userId, serverUrl, password, davPath, authType]) {
+        fingerprintHash.addData(QString::fromNSString(value).toUtf8());
+        fingerprintHash.addData(QByteArrayView("\0", 1));
+    }
+    const QByteArray fingerprint = fingerprintHash.result();
+    if (!_configurationRequests.contains(domainIdentifier) && _deliveredConfigurations.value(domainIdentifier) == fingerprint) {
+        qCDebug(lcFileProviderXPC) << "Configuration unchanged for domain:" << domainIdentifier;
+        return;
+    }
+    _deliveredConfigurations.remove(domainIdentifier);
+
     NSString *generation = QUuid::createUuid().toString(QUuid::WithoutBraces).toNSString();
     if (!persistCredentialState(_appGroupIdentifier, @{[@"fp_config_generation_" stringByAppendingString:domainIdentifier.toNSString()] : generation})) {
         qCWarning(lcFileProviderXPC) << "Could not persist the credential generation for domain:" << domainIdentifier;
@@ -402,6 +419,7 @@ void FileProviderXPC::authenticateFileProviderDomain(QString domainIdentifier)
                                     }
                                     Q_EMIT guard->domainStatusChanged(domainIdentifier, error ? QString::fromNSString(error.localizedDescription) : QString());
                                     if (!error) {
+                                        guard->_deliveredConfigurations.insert(domainIdentifier, fingerprint);
                                         guard->_authenticationRetries.remove(domainIdentifier);
                                         guard->_statusDomains.insert(domainIdentifier);
                                         guard->refreshSyncStatus();
@@ -431,6 +449,7 @@ void FileProviderXPC::unauthenticateFileProviderDomain(const QString &domainIden
 
 void FileProviderXPC::closeConnection(const QString &domainIdentifier)
 {
+    _deliveredConfigurations.remove(domainIdentifier);
     _statusRequests.remove(domainIdentifier);
     _statusDomains.remove(domainIdentifier);
     _configurationRequests.remove(domainIdentifier);
@@ -481,6 +500,7 @@ Result<void, QString> FileProviderXPC::recordAccountRemoval(const QString &domai
 
 void FileProviderXPC::clearAccountConfiguration(const QString &domainIdentifier, std::function<void(bool)> completion)
 {
+    _deliveredConfigurations.remove(domainIdentifier);
     _statusRequests.remove(domainIdentifier);
     _statusDomains.remove(domainIdentifier);
     const bool pending = _cleanupCallbacks.contains(domainIdentifier);
@@ -683,6 +703,9 @@ void FileProviderXPC::refreshCredentials()
 {
     connectToFileProviderDomains();
     qCDebug(lcFileProviderXPC) << "Periodic credential refresh for" << _clientCommServices.count() << "domains";
+    // Resend even unchanged configurations as a safety net, for example after an
+    // extension dropped its credentials without the connection being invalidated.
+    _deliveredConfigurations.clear();
     authenticateFileProviderDomains();
 }
 
