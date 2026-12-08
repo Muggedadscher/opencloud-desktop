@@ -123,7 +123,12 @@ final class WebDAVXMLParser: NSObject, XMLParserDelegate {
             return
 
         case "propstat":
-            if currentStatus.split(separator: " ").dropFirst().first == "200" {
+            // OpenCloud answers "425 Too Early" for a resource that is still in
+            // postprocessing (e.g. right after an upload), carrying the same,
+            // valid properties. Treat it like 200 so a fresh upload or a listing
+            // that contains one is not rejected as a whole.
+            let code = currentStatus.split(separator: " ").dropFirst().first
+            if code == "200" || code == "425" {
                 response.hasSuccessfulProperties = true
             } else if let previous = beforePropstat {
                 response = previous

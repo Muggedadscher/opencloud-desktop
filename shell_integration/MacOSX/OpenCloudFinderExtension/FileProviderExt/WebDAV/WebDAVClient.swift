@@ -91,7 +91,10 @@ actor WebDAVClient {
         // Configure URL session
         let config = sessionConfiguration ?? URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 300
+        // timeoutIntervalForRequest already aborts stalled transfers. The resource
+        // timeout limits a whole transfer, so 300 s cut off large files on slow
+        // links (150 MB at 3 Mbit/s take about 7 minutes).
+        config.timeoutIntervalForResource = 24 * 60 * 60
         self.session = URLSession(configuration: config)
     }
 
@@ -104,8 +107,9 @@ actor WebDAVClient {
             case .serverError:
                 return true
             case .httpError(let statusCode, _):
-                // Retry on 429 (rate limit) and 5xx (server errors), except 501 (not implemented)
-                return statusCode == 429 || (statusCode >= 500 && statusCode != 501)
+                // Retry on 425 (still in postprocessing), 429 (rate limit) and 5xx
+                // (server errors), except 501 (not implemented)
+                return statusCode == 425 || statusCode == 429 || (statusCode >= 500 && statusCode != 501)
             default:
                 return false
             }

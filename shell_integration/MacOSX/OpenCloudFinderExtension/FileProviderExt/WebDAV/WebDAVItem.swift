@@ -87,6 +87,9 @@ extension WebDAVError {
             return NSFileProviderError(.noSuchItem)
         case .httpError(statusCode: 507, message: _):
             return NSFileProviderError(.insufficientQuota)
+        case .httpError(statusCode: 425, message: _), .httpError(statusCode: 429, message: _):
+            // Still in server postprocessing or rate limited: let the system retry later.
+            return NSFileProviderError(.serverUnreachable)
         case .networkError, .serverError:
             return NSFileProviderError(.serverUnreachable)
         case .cancelled:

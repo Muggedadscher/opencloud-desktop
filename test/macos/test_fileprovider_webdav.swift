@@ -81,6 +81,12 @@ private final class MockDAVProtocol: URLProtocol {
         let absolute = parser.parse(data: document(response("https://example.test/remote.php/webdav/literal%252Fname.txt")))!
         check(absolute[0].filename == "literal%2Fname.txt", "absolute href percent decoding")
         check(parser.parse(data: Data("<html/>".utf8)) == nil, "reject non-WebDAV responses")
+        let processing = "<d:response><d:href>/remote.php/webdav/uploaded.bin</d:href><d:propstat><d:prop><oc:id>processing-id</oc:id><d:getetag>\"p1\"</d:getetag><d:getcontentlength>5242880</d:getcontentlength></d:prop><d:status>HTTP/1.1 425 TOO EARLY</d:status></d:propstat></d:response>"
+        let processingItems = parser.parse(data: document(response("/remote.php/webdav/") + processing))
+        check(processingItems?.count == 2, "a resource in postprocessing (425) keeps the listing valid")
+        check(processingItems?.last?.ocId == "processing-id" && processingItems?.last?.size == 5242880, "postprocessing resources keep their properties")
+        check((fileProviderError(WebDAVError.httpError(statusCode: 425, message: nil)) as NSError).code == NSFileProviderError.serverUnreachable.rawValue,
+              "downloads of resources in postprocessing are retried later")
         let failedItem = "<d:response><d:href>/remote.php/webdav/missing</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>"
         check(parser.parse(data: document(response("/remote.php/webdav/") + failedItem)) == nil,
               "partial listing must not be treated as server deletions")
