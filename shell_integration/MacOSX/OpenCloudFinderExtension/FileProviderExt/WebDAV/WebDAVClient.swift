@@ -16,6 +16,25 @@ import Foundation
 import CryptoKit
 import OSLog
 
+/// Secret shared between a client and its domain state. OAuth access tokens
+/// are short-lived (minutes); a transfer that outlives one must use the
+/// refreshed token for its follow-up requests instead of the one it started with.
+final class WebDAVSecret: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String
+
+    init(_ value: String) { self.value = value }
+
+    var current: String {
+        lock.lock(); defer { lock.unlock() }
+        return value
+    }
+
+    func update(_ newValue: String) {
+        lock.lock(); value = newValue; lock.unlock()
+    }
+}
+
 /// WebDAV client for communicating with OpenCloud server
 actor WebDAVClient {
 
@@ -30,8 +49,8 @@ actor WebDAVClient {
     /// Username for authentication
     private let username: String
 
-    /// Password/token for authentication
-    private let password: String
+    /// Password/token for authentication, updated in place on token refresh
+    private let secret: WebDAVSecret
 
     /// Whether to use Bearer token auth instead of Basic
     private let useBearer: Bool
@@ -84,7 +103,7 @@ actor WebDAVClient {
         let root = davPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         self.davPath = root.isEmpty ? "" : "/" + root
         self.username = username
-        self.password = password
+        self.secret = WebDAVSecret(password)
         self.useBearer = useBearer
 
 
@@ -126,14 +145,28 @@ actor WebDAVClient {
         return false
     }
 
+    /// Replace the token of this client, e.g. after the app refreshed it.
+    /// Requests built afterwards, including those of operations already running, use it.
+    nonisolated func updatePassword(_ password: String) {
+        secret.update(password)
+    }
+
     /// Execute an operation with retry and exponential backoff for transient errors
     private func withRetry<T>(_ operation: () async throws -> T) async throws -> T {
         var lastError: Error?
+        var retriedWithRefreshedSecret = false
         for attempt in 0...Self.maxRetries {
+            let usedSecret = secret.current
             do {
                 return try await operation()
             } catch {
                 lastError = error
+                if case WebDAVError.notAuthenticated = error, !retriedWithRefreshedSecret, secret.current != usedSecret {
+                    // The token was refreshed while this request was in flight.
+                    retriedWithRefreshedSecret = true
+                    logger.info("Retrying once with the refreshed token")
+                    continue
+                }
                 if attempt < Self.maxRetries && isTransientError(error) {
                     let delay = Self.baseRetryDelay * pow(2.0, Double(attempt))
                     logger.warning("Transient error (attempt \(attempt + 1)/\(Self.maxRetries + 1)): \(error.localizedDescription). Retrying in \(delay)s...")
@@ -170,6 +203,7 @@ actor WebDAVClient {
         var request = URLRequest(url: url)
         request.httpMethod = method
 
+        let password = secret.current
         if useBearer {
             // OAuth Bearer token
             request.setValue("Bearer \(password)", forHTTPHeaderField: "Authorization")

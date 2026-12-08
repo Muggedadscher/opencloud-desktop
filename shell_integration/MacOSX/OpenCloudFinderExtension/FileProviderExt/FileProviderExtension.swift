@@ -1106,7 +1106,13 @@ import UniformTypeIdentifiers
         updated.davPath = resolvedDavPath
         updated.authType = resolvedAuthType
         updated.generation = generation
-        if !unchanged || updated.webdavClient == nil {
+        let sameIdentity = previous.username == user && previous.userId == userId && previous.serverUrl == serverUrl
+            && previous.davPath == resolvedDavPath && previous.authType == resolvedAuthType
+        if let existing = updated.webdavClient, sameIdentity {
+            // A refreshed token only: update it in place so transfers already in
+            // flight use it for their follow-up requests (e.g. the PROPFIND after a PUT).
+            existing.updatePassword(password)
+        } else if !unchanged || updated.webdavClient == nil {
             updated.webdavClient = WebDAVClient(serverURL: url, davPath: resolvedDavPath, username: user,
                                                password: password, useBearer: resolvedAuthType == "bearer")
         }

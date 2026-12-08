@@ -130,6 +130,28 @@ private final class MockDAVProtocol: URLProtocol {
         }
         let listing = try await client.listDirectory(path: "/")
         check(listing.first?.remotePath == "/remote.php/webdav/", "resource itself need not be first on the wire")
+        let bearerClient = WebDAVClient(serverURL: URL(string: "https://example.test")!, username: "user", password: "old-token",
+                                        useBearer: true, sessionConfiguration: config)
+        MockDAVProtocol.requests = []
+        MockDAVProtocol.handler = { request in
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer old-token" {
+                // The app refreshes the token while this request is in flight.
+                bearerClient.updatePassword("new-token")
+                return (401, Data())
+            }
+            return (207, document(response("/remote.php/webdav/")))
+        }
+        let refreshed = try await bearerClient.listDirectory(path: "/")
+        check(refreshed.count == 1 && MockDAVProtocol.requests.count == 2
+              && MockDAVProtocol.requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer new-token",
+              "a request rejected with an outdated token is retried once with the refreshed token")
+        MockDAVProtocol.requests = []
+        MockDAVProtocol.handler = { _ in (401, Data()) }
+        do {
+            _ = try await bearerClient.listDirectory(path: "/")
+            preconditionFailure("a rejected current token must fail")
+        } catch WebDAVError.notAuthenticated { }
+        check(MockDAVProtocol.requests.count == 1, "an unchanged token is not retried")
         MockDAVProtocol.handler = { _ in (207, document(response("/remote.php/webdav/child.txt"))) }
         do {
             _ = try await client.listDirectory(path: "/")
