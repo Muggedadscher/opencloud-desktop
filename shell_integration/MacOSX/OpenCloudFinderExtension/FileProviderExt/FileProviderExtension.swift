@@ -150,9 +150,21 @@ import UniformTypeIdentifiers
 
     // App group identifier - dynamically resolved
     var appGroupIdentifier: String {
-        return _resolvedAppGroupIdentifier ?? "eu.opencloud.desktop"
+        return _resolvedAppGroupIdentifier ?? Self.applicationRevDomain
     }
 
+    /// Reverse domain of the containing app (eu.opencloud.desktop, or
+    /// eu.opencloud.desktop.beta for beta builds). Derived from this extension's
+    /// bundle identifier "<rev-domain>.FileProviderExt" so that a beta build never
+    /// shares its App Group or Keychain items with the regular client.
+    static let applicationRevDomain: String = {
+        let suffix = ".FileProviderExt"
+        if let identifier = Bundle.main.bundleIdentifier, identifier.hasSuffix(suffix), identifier.count > suffix.count {
+            return String(identifier.dropLast(suffix.count))
+        }
+        return "eu.opencloud.desktop"
+    }()
+    
     // Container URL for extension storage (resolved dynamically)
     private var containerURL: URL? {
         guard let appGroup = _resolvedAppGroupIdentifier else { return nil }
@@ -162,8 +174,8 @@ import UniformTypeIdentifiers
     /// Dynamically resolve the correct App Group identifier.
     /// Tries multiple possible identifiers to support both dev and signed builds.
     private static func resolveAppGroupIdentifier() -> String? {
-        let baseDomain = "eu.opencloud.desktop"
-
+        let baseDomain = applicationRevDomain
+        
         // Build list of possible App Group IDs to try
         var candidates: [String] = []
 
@@ -322,7 +334,7 @@ import UniformTypeIdentifiers
 
     private func credentialQuery(for identifier: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "eu.opencloud.desktop.FileProviderExt.credentials",
+         kSecAttrService as String: "\(Self.applicationRevDomain).FileProviderExt.credentials",
          kSecAttrAccount as String: identifier,
          kSecUseDataProtectionKeychain as String: usesDataProtectionKeychain]
     }

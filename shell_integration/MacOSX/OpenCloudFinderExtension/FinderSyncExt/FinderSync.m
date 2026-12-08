@@ -79,19 +79,28 @@
         if (socketApiPrefix.length > 0) {
             [candidates addObject:socketApiPrefix];
         }
+        
+        // Reverse domain of the containing app, derived from our bundle identifier
+        // "<rev-domain>.FinderSyncExt" so that beta builds use their own App Group.
+        NSString *revDomain = @"eu.opencloud.desktop";
+        NSString *ownIdentifier = extBundle.bundleIdentifier;
+        NSString *extSuffix = @".FinderSyncExt";
+        if ([ownIdentifier hasSuffix:extSuffix] && ownIdentifier.length > extSuffix.length) {
+            revDomain = [ownIdentifier substringToIndex:ownIdentifier.length - extSuffix.length];
+        }
 
         // 2. Try with team ID from code signing (if different from plist value)
         NSString *teamId = [self getTeamIdentifierFromSigning];
         if (teamId.length > 0) {
-            NSString *teamPrefixed = [NSString stringWithFormat:@"%@.eu.opencloud.desktop", teamId];
+            NSString *teamPrefixed = [NSString stringWithFormat:@"%@.%@", teamId, revDomain];
             if (![candidates containsObject:teamPrefixed]) {
                 [candidates addObject:teamPrefixed];
             }
         }
 
         // 3. Try plain domain (dev builds)
-        if (![candidates containsObject:@"eu.opencloud.desktop"]) {
-            [candidates addObject:@"eu.opencloud.desktop"];
+        if (![candidates containsObject:revDomain]) {
+            [candidates addObject:revDomain];
         }
 
         // Find first working App Group
