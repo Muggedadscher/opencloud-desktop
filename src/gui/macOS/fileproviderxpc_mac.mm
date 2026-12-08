@@ -230,6 +230,16 @@ void FileProviderXPC::connectToFileProviderDomains()
                                 }
                             });
                         };
+                        // An interrupted extension may restart without its in-memory
+                        // configuration. Forget what it acknowledged and send it again.
+                        connection.interruptionHandler = ^{
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                if (guard && guard->_connectionRequests.value(domainId) == request && guard->_clientCommServices.contains(domainId)) {
+                                    guard->_deliveredConfigurations.remove(domainId);
+                                    guard->authenticateFileProviderDomain(domainId);
+                                }
+                            });
+                        };
                         [connection resume];
                         id<ClientCommunicationProtocol> proxy = [connection remoteObjectProxyWithErrorHandler:failed];
                         [proxy getFileProviderDomainIdentifierWithCompletionHandler:^(NSString *extensionDomainId, NSError *idError) {
