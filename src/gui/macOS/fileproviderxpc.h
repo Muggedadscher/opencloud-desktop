@@ -72,6 +72,14 @@ namespace Mac {
 
     public:
         void clearAccountConfiguration(const QString &domainIdentifier, std::function<void(bool)> completion);
+        /**
+         * @brief Whether the clear request being completed persisted its removal tombstone.
+         *
+         * Valid inside a clearAccountConfiguration completion. Any extension of this
+         * app group erases tombstoned credentials, so a domain may be removed even
+         * when its own extension could not acknowledge the request.
+         */
+        bool removalRecorded(const QString &domainIdentifier) const { return _recordedRemovals.contains(domainIdentifier); }
         void closeConnection(const QString &domainIdentifier);
         void refreshSyncStatus();
 
@@ -91,6 +99,7 @@ namespace Mac {
         void authenticateAccountDomains(const QUuid &account);
         void finishClearingAccount(const QString &domainIdentifier, bool success);
         QHash<QString, QList<std::function<void(bool)>>> _cleanupCallbacks;
+        QSet<QString> _recordedRemovals;
 
         QHash<QString, int> _authenticationRetries;
         QHash<QString, std::shared_ptr<bool>> _configurationRequests;

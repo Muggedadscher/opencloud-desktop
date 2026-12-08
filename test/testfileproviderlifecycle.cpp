@@ -272,6 +272,10 @@ void removeDomain(id, SEL, NSFileProviderDomain *domain, void (^reply)(NSError *
     }
     reply(scenario.removeError);
 }
+void removeDomainPreserving(id self, SEL selector, NSFileProviderDomain *domain, NSFileProviderDomainRemovalMode, void (^reply)(NSURL *, NSError *))
+{
+    removeDomain(self, selector, domain, ^(NSError *error) { reply(nil, error); });
+}
 
 class TestReply : public QNetworkReply
 {
@@ -407,6 +411,7 @@ private Q_SLOTS:
         replace(@selector(managerForDomain:), (IMP)manager);
         replace(@selector(addDomain:completionHandler:), (IMP)addDomain);
         replace(@selector(removeDomain:completionHandler:), (IMP)removeDomain);
+        replace(@selector(removeDomain:mode:completionHandler:), (IMP)removeDomainPreserving);
     }
 
     void cleanupTestCase()
@@ -486,6 +491,7 @@ private Q_SLOTS:
 
     void testPersonalMigrationAndProjectSpaces()
     {
+        ConfigFile().setOnDemandAllSpaces(true);
         const auto account = createAccount(true);
         QTRY_VERIFY(account->account()->spacesManager()->isReady());
         const auto personal = account->account()->uuid().toString(QUuid::WithoutBraces);
@@ -504,8 +510,47 @@ private Q_SLOTS:
         }
     }
 
+    void testOnlyPersonalSpaceIsOfferedByDefault_data()
+    {
+        QTest::addColumn<bool>("clearFails");
+        QTest::newRow("acknowledged") << false;
+        // The extension of a domain that is not offered may be unreachable.
+        // The personal domain's extension consumes the tombstone instead.
+        QTest::newRow("unacknowledged") << true;
+    }
+
+    void testOnlyPersonalSpaceIsOfferedByDefault()
+    {
+        QFETCH(bool, clearFails);
+        const auto account = createAccount(true);
+        QTRY_VERIFY(account->account()->spacesManager()->isReady());
+        const auto personal = account->account()->uuid().toString(QUuid::WithoutBraces);
+        const auto project = fileProviderDomainIdentifier(account->account()->uuid(), QStringLiteral("project-space"), false);
+        const auto shares = fileProviderDomainIdentifier(account->account()->uuid(), QStringLiteral("shares-space"), false);
+        for (const auto &id : {personal, project, shares}) {
+            addExisting(id);
+        }
+        if (clearFails) {
+            scenario.clearError = failure();
+        }
+        FileProviderXPC xpc(nullptr, _suite);
+        FileProviderDomainManager domains(nullptr, &xpc);
+        connect(&domains, &FileProviderDomainManager::domainSetupComplete, &xpc, &FileProviderXPC::connectToFileProviderDomains);
+        domains.start();
+        QTRY_COMPARE(scenario.removals, 2);
+        QTRY_COMPARE(scenario.domains.count, 1UL);
+        QCOMPARE(QString::fromNSString(scenario.domains.firstObject.identifier), personal);
+        QCOMPARE(scenario.additions, 0);
+        QTRY_COMPARE(scenario.configuredPaths.value(personal), QStringLiteral("https://dav.example.org/dav/spaces/personal-space"));
+        QVERIFY(!scenario.configuredPaths.contains(project));
+        QVERIFY(!scenario.configuredPaths.contains(shares));
+        QVERIFY(!FileProviderDomainManager::spaceFromDomainIdentifier(project));
+        QVERIFY(!FileProviderDomainManager::spaceFromDomainIdentifier(shares));
+    }
+
     void testVirtualSharesKeepsDomainWithoutUnsupportedCapabilities()
     {
+        ConfigFile().setOnDemandAllSpaces(true);
         const auto account = createAccount(true);
         QTRY_VERIFY(account->account()->spacesManager()->isReady());
         const auto personal = account->account()->uuid().toString(QUuid::WithoutBraces);
@@ -624,6 +669,7 @@ private Q_SLOTS:
 
     void testRoutineInvalidationOnlyRechecksAffectedDomain()
     {
+        ConfigFile().setOnDemandAllSpaces(true);
         const auto account = createAccount(true);
         QTRY_VERIFY(account->account()->spacesManager()->isReady());
         _provider = new FileProvider(nullptr, _suite);

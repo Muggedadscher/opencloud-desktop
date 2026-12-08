@@ -436,6 +436,16 @@ void ConfigFile::setTraditionalFolderSync(bool enabled)
     setValue(QStringLiteral("macOS/traditionalFolderSync"), enabled);
 }
 
+bool ConfigFile::onDemandAllSpaces() const
+{
+    return getValue(QStringLiteral("macOS/onDemandAllSpaces"), false).toBool();
+}
+
+void ConfigFile::setOnDemandAllSpaces(bool enabled)
+{
+    setValue(QStringLiteral("macOS/onDemandAllSpaces"), enabled);
+}
+
 void ConfigFile::setMoveToTrash(bool isChecked)
 {
     setValue(moveToTrashC(), isChecked);

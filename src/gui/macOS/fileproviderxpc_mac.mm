@@ -497,6 +497,7 @@ void FileProviderXPC::clearAccountConfiguration(const QString &domainIdentifier,
         finishClearingAccount(domainIdentifier, false);
         return;
     }
+    _recordedRemovals.insert(domainIdentifier);
     void *ptr = _clientCommServices.value(domainIdentifier);
     if (!ptr) {
         finishClearingAccount(domainIdentifier, false);
@@ -555,6 +556,7 @@ void FileProviderXPC::finishClearingAccount(const QString &domainIdentifier, boo
             callback(success);
         }
     }
+    _recordedRemovals.remove(domainIdentifier);
     const auto account = FileProviderDomainManager::accountStateFromDomainIdentifier(domainIdentifier);
     if (account && !account->isSignedOut() && FileProviderDomainManager::spaceFromDomainIdentifier(domainIdentifier)) {
         authenticateFileProviderDomain(domainIdentifier);

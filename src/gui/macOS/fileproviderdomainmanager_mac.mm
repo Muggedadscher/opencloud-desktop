@@ -14,6 +14,7 @@
 
 #include "gui/accountmanager.h"
 #include "libsync/account.h"
+#include "libsync/configfile.h"
 #include "libsync/graphapi/spacesmanager.h"
 #include "libsync/theme.h"
 #include "macOS/fileproviderdomainhistory.h"
@@ -47,13 +48,14 @@ static QString domainIdentifierFromAccount(const Account *account)
     return account->uuid().toString(QUuid::WithoutBraces);
 }
 
-// One Finder location per account: only the personal space is offered.
-// Shares and project spaces stay available in the web interface. Domains of
-// other spaces are treated like removed spaces, so they are cleaned up while
-// unsynchronized files are preserved.
+// By default there is one Finder location per account: the personal space.
+// Shares and project spaces stay available in the web interface unless
+// macOS/onDemandAllSpaces is set. Domains of spaces that are not offered are
+// treated like removed spaces, so they are cleaned up while unsynchronized
+// files are preserved.
 static bool isOfferedSpace(const GraphApi::Space *space)
 {
-    return space && !space->disabled() && space->drive().getDriveType() == QLatin1String("personal");
+    return space && !space->disabled() && (space->drive().getDriveType() == QLatin1String("personal") || ConfigFile().onDemandAllSpaces());
 }
 
 static QString domainDisplayNameFromAccount(const Account *account)
@@ -471,7 +473,17 @@ void FileProviderDomainManager::clearAccountConfiguration(const QString &domainI
         if (account && ((!removeDomain && !account->isSignedOut()) || (removeDomain && spaceFromDomainIdentifier(domainId)))) {
             return;
         }
-        if (removeDomain && success) {
+        // A domain whose extension is unreachable (for example because an earlier
+        // attempt disconnected it) can never acknowledge the request. Once its
+        // removal tombstone is persisted, the extension of any other active domain
+        // erases the credentials it names, so removal must not wait for that reply.
+        // Without another active domain, keep it disabled as before.
+        bool otherActiveDomain = false;
+        for (const auto &other : guard->d->registeredDomainIds()) {
+            const auto otherAccount = accountStateFromDomainIdentifier(other);
+            otherActiveDomain |= other != domainId && otherAccount && !otherAccount->isSignedOut() && spaceFromDomainIdentifier(other);
+        }
+        if (removeDomain && (success || (otherActiveDomain && guard->_xpc && guard->_xpc->removalRecorded(domainId)))) {
             guard->d->removeFileProviderDomain(domainId, guard);
             if (guard->_xpc) {
                 guard->_xpc->closeConnection(domainId);

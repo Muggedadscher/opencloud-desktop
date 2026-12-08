@@ -117,6 +117,11 @@ public:
     bool traditionalFolderSync() const;
     void setTraditionalFolderSync(bool enabled);
 
+    /// macOS on-demand files: offer project spaces and shares as separate Finder
+    /// locations. By default only the personal space is offered.
+    bool onDemandAllSpaces() const;
+    void setOnDemandAllSpaces(bool enabled);
+
     /// Used for testing, so we do not change the user's config file.
     static bool setConfDir(const QString &value);
 
