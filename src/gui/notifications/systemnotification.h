@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2025 Hannah von Reth <h.vonreth@opencloud.eu>
 
 #pragma once
+#include "gui/opencloudguilib.h"
+
 #include <QFileInfo>
 #include <QIcon>
 #include <QObject>
@@ -9,7 +11,7 @@
 
 
 namespace OCC {
-class SystemNotificationRequest
+class OPENCLOUD_GUI_EXPORT SystemNotificationRequest
 {
 public:
     SystemNotificationRequest(const QString &title, const QString &text, const QIcon &icon);

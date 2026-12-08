@@ -4,6 +4,7 @@
 #pragma once
 
 #include "gui/notifications/systemnotification.h"
+#include "gui/opencloudguilib.h"
 
 
 #include <QMap>
@@ -12,7 +13,7 @@
 namespace OCC {
 class SystemNotificationBackend;
 
-class SystemNotificationManager : public QObject
+class OPENCLOUD_GUI_EXPORT SystemNotificationManager : public QObject
 {
     Q_OBJECT
 public:
