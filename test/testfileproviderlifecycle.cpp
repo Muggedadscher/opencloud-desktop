@@ -758,6 +758,21 @@ private Q_SLOTS:
         }
     }
 
+    void testExistingDomainReceivesShortDisplayName()
+    {
+        const auto account = createAccount();
+        QTRY_VERIFY(account->account()->spacesManager()->isReady());
+        account->account()->setDavDisplayName(QStringLiteral("Test User"));
+        addExisting(account->account()->uuid().toString(QUuid::WithoutBraces));
+        FileProviderXPC xpc(nullptr, _suite);
+        FileProviderDomainManager domains(nullptr, &xpc);
+        domains.start();
+        QTRY_COMPARE(scenario.additions, 1);
+        QTRY_COMPARE(scenario.domains.count, 1UL);
+        QCOMPARE(QString::fromNSString(scenario.domains.firstObject.displayName), QStringLiteral("Test User"));
+        QCOMPARE(scenario.removals, 0);
+    }
+
     void testSearchCapabilityMatchesSpaceDAVEndpoint_data()
     {
         QTest::addColumn<QString>("davRoot");

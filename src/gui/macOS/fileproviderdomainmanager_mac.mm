@@ -151,6 +151,8 @@ public:
         // browsable, but it has no independent recycle bin or search scope.
         const bool supportsSearch =
             space->drive().getDriveType() != QLatin1String("virtual") && !spaceComponent.isEmpty() && !spaceComponent.contains(QLatin1Char('/'));
+        const QString displayName =
+            personal ? domainDisplayNameFromAccount(account.get()) : QStringLiteral("%1 - %2").arg(space->displayName(), domainDisplayNameFromAccount(account.get()));
         if (_registeredDomains.contains(domainId)) {
             if (accountState->isSignedOut()) {
                 disconnectDomain(domainId, FileProviderDomainManager::tr("You have been signed out."));
@@ -163,6 +165,12 @@ public:
             }
             if (@available(macOS 13.0, *)) {
                 capabilitiesCurrent &= existing.supportsSyncingTrash == supportsSearch;
+            }
+            // Adding a domain with an existing identifier updates it in place, which
+            // also applies a changed display name. Only rename once the account's
+            // display name is known, so a startup without it does not flip the name.
+            if (!account->davDisplayName().isEmpty() && QString::fromNSString(existing.displayName) != displayName) {
+                capabilitiesCurrent = false;
             }
             if (capabilitiesCurrent) {
                 reconnectDomain(domainId, owner);
@@ -179,11 +187,7 @@ public:
                 Q_EMIT owner->nativeError(domainId, FileProviderDomainManager::tr("Timed out registering on-demand files."));
             }
         });
-        NSFileProviderDomain *domain = [[NSFileProviderDomain alloc]
-            initWithIdentifier:domainId.toNSString()
-                   displayName:(personal ? domainDisplayNameFromAccount(account.get())
-                                         : QStringLiteral("%1 - %2").arg(space->displayName(), domainDisplayNameFromAccount(account.get())))
-                                   .toNSString()];
+        NSFileProviderDomain *domain = [[NSFileProviderDomain alloc] initWithIdentifier:domainId.toNSString() displayName:displayName.toNSString()];
         domain.hidden = NO;
         if (@available(macOS 26.0, *)) {
             domain.supportsStringSearchRequest = supportsSearch;
