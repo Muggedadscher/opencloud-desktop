@@ -1253,6 +1253,16 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// Starts downloading items the user asked to keep offline.
+    func requestKeepOfflineDownloads(_ identifiers: [NSFileProviderItemIdentifier]) {
+        guard !identifiers.isEmpty, let manager = NSFileProviderManager(for: domain) else { return }
+        for identifier in identifiers {
+            manager.requestDownloadForItem(withIdentifier: identifier, requestedRange: NSRange(location: NSNotFound, length: 0)) { [logger] error in
+                if let error { logger.error("Keep offline download request failed: \(error.localizedDescription)") }
+            }
+        }
+    }
+
     // MARK: - Eviction (Offload)
 
     /// Evict (offload) an item - remove local copy but keep in cloud.

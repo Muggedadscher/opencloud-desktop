@@ -64,6 +64,22 @@
                 <key>NSExtensionFileProviderActionActivationRule</key>
                 <string>fileproviderItems.@count == 1 AND SUBQUERY(fileproviderItems, $item, $item.userInfo.openCloudActions == YES).@count == 1</string>
             </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>eu.opencloud.keep-offline</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Keep offline</string>
+                <key>NSExtensionFileProviderActionActivationRule</key>
+                <string>fileproviderItems.@count &gt; 0 AND SUBQUERY(fileproviderItems, $item, $item.userInfo.openCloudCanKeepOffline == YES AND $item.userInfo.openCloudKeptOffline == NO).@count == fileproviderItems.@count</string>
+            </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>eu.opencloud.remove-offline</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Remove offline status</string>
+                <key>NSExtensionFileProviderActionActivationRule</key>
+                <string>fileproviderItems.@count &gt; 0 AND SUBQUERY(fileproviderItems, $item, $item.userInfo.openCloudCanKeepOffline == YES AND $item.userInfo.openCloudKeptOffline == YES).@count == fileproviderItems.@count</string>
+            </dict>
         </array>
         <key>NSExtensionFileProviderSupportsEnumeration</key>
         <true/>

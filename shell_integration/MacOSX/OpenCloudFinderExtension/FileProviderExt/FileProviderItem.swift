@@ -86,7 +86,9 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
     var userInfo: [AnyHashable: Any]? {
         ["openCloudActions": metadata != nil && !itemIsTrashed,
          "openCloudCanShowVersions": metadata != nil && !itemIsTrashed && metadata?.isDirectory == false,
-         "openCloudCanShare": metadata != nil && !itemIsTrashed && (metadata?.permissions.uppercased().contains("R") ?? false)]
+         "openCloudCanShare": metadata != nil && !itemIsTrashed && (metadata?.permissions.uppercased().contains("R") ?? false),
+         "openCloudCanKeepOffline": metadata != nil && !itemIsTrashed,
+         "openCloudKeptOffline": contentPolicy == .downloadEagerlyAndKeepDownloaded]
     }
 
     var itemIsTrashed: Bool { metadata?.isTrashed ?? false }

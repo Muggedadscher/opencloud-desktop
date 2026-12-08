@@ -4,6 +4,10 @@ import FileProvider
 final class FileProviderExtension: NSObject {
     var webdavClient: WebDAVClient?
     var database: ItemDatabase?
+    var signalled: [NSFileProviderItemIdentifier] = []
+    var downloadRequests: [NSFileProviderItemIdentifier] = []
+    func signalEnumerator(for identifier: NSFileProviderItemIdentifier) { signalled.append(identifier) }
+    func requestKeepOfflineDownloads(_ identifiers: [NSFileProviderItemIdentifier]) { downloadRequests += identifiers }
 }
 
 private final class ActionDAVProtocol: URLProtocol {
@@ -111,7 +115,7 @@ private final class ActionDAVProtocol: URLProtocol {
             let remote = WebDAVXMLParser(baseURL: URL(string: "https://dav.example.test/dav/spaces/team/report.txt")!).parse(data: Data(xml.utf8))!.first!
             return FileProviderItem(metadata: ItemMetadata(from: remote), parentItemIdentifier: .rootContainer)
         }
-        for declaration in declarations {
+        for declaration in declarations where ProviderBrowserAction(rawValue: declaration["NSExtensionFileProviderActionIdentifier"]!) != nil {
             let predicate = NSPredicate(format: declaration["NSExtensionFileProviderActionActivationRule"]!)
             precondition(predicate.evaluate(with: ["fileproviderItems": [item(permissions: "R")]]), "Action accepts a server item")
             precondition(!predicate.evaluate(with: ["fileproviderItems": [FileProviderItem.rootContainer()]]), "Special containers have no browser actions")
@@ -124,6 +128,24 @@ private final class ActionDAVProtocol: URLProtocol {
                 precondition(!predicate.evaluate(with: ["fileproviderItems": [item(permissions: "")]]), "Unknown permissions cannot enable sharing")
             }
         }
+        func offlineRule(_ action: ProviderOfflineAction) -> NSPredicate {
+            let declaration = declarations.first { $0["NSExtensionFileProviderActionIdentifier"] == action.rawValue }!
+            return NSPredicate(format: declaration["NSExtensionFileProviderActionActivationRule"]!)
+        }
+        func keptItem(_ source: FileProviderItem) -> FileProviderItem {
+            var metadata = source.metadata!
+            metadata.finderMetadata.contentPolicy = NSFileProviderContentPolicy.downloadEagerlyAndKeepDownloaded.rawValue
+            return FileProviderItem(metadata: metadata, parentItemIdentifier: .rootContainer)
+        }
+        let plain = item(permissions: "R"), folder = item(permissions: "R", directory: true)
+        let keep = offlineRule(.keep), release = offlineRule(.release)
+        precondition(keep.evaluate(with: ["fileproviderItems": [plain, folder]]), "Files and folders can be kept offline, also several at once")
+        precondition(!keep.evaluate(with: ["fileproviderItems": [plain, keptItem(plain)]]), "Keep offline needs every selected item to be online-only")
+        precondition(!keep.evaluate(with: ["fileproviderItems": [FileProviderItem.rootContainer()]]), "The root has no offline action")
+        precondition(!release.evaluate(with: ["fileproviderItems": [plain]]), "Only kept items offer removing the offline status")
+        precondition(release.evaluate(with: ["fileproviderItems": [keptItem(plain), keptItem(folder)]]), "Kept items offer removing the offline status")
+        precondition(keptItem(plain).contentPolicy == .downloadEagerlyAndKeepDownloaded, "The stored policy reaches the item")
+
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("fileprovider-action-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temporary) }
         let database = try ItemDatabase(containerURL: temporary, domainIdentifier: "test-actions")
@@ -142,6 +164,34 @@ private final class ActionDAVProtocol: URLProtocol {
         }
         ActionDAVProtocol.suspend = false
         precondition((cancelled as NSError?)?.code == CocoaError.userCancelled.rawValue, "Cancelling the action cancels its network request")
-        print("FileProvider private-link, permission, scope and action validation tests passed")
+
+        func runOffline(_ action: ProviderOfflineAction, _ identifiers: [NSFileProviderItemIdentifier]) async -> Error? {
+            await withCheckedContinuation { continuation in
+                _ = provider.performAction(identifier: NSFileProviderExtensionActionIdentifier(action.rawValue),
+                                           onItemsWithIdentifiers: identifiers) { continuation.resume(returning: $0) }
+            }
+        }
+        let fileId = NSFileProviderItemIdentifier(metadata.ocId)
+        let requestsBefore = ActionDAVProtocol.requests.count
+        let keepError = await runOffline(.keep, [fileId])
+        precondition(keepError == nil, "Keeping a known file offline succeeds")
+        precondition(ActionDAVProtocol.requests.count == requestsBefore, "Keeping offline needs no server request for known items")
+        let keptPolicy = try await database.finderMetadata(ocId: metadata.ocId).contentPolicy
+        precondition(keptPolicy == NSFileProviderContentPolicy.downloadEagerlyAndKeepDownloaded.rawValue, "Keep offline stores the eager policy")
+        let keptMetadata = await database.itemMetadata(ocId: metadata.ocId)
+        precondition(FileProviderItem(metadata: keptMetadata!, parentItemIdentifier: .rootContainer).contentPolicy == .downloadEagerlyAndKeepDownloaded,
+                     "The stored policy is reported to macOS")
+        precondition(provider.downloadRequests == [fileId], "Keep offline starts downloading the file")
+        precondition(provider.signalled.contains(.workingSet) && provider.signalled.contains(.rootContainer), "Keep offline publishes the change")
+        let releaseError = await runOffline(.release, [fileId])
+        precondition(releaseError == nil, "Removing the offline status succeeds")
+        let releasedPolicy = try await database.finderMetadata(ocId: metadata.ocId).contentPolicy
+        precondition(releasedPolicy == NSFileProviderContentPolicy.inherited.rawValue, "Removing the offline status restores inheritance")
+        precondition(provider.downloadRequests == [fileId], "Removing the offline status downloads nothing")
+        let rootError = await runOffline(.keep, [.rootContainer])
+        precondition((rootError as NSError?)?.code == NSFileProviderError.noSuchItem.rawValue, "The root cannot be kept offline")
+        let emptyError = await runOffline(.keep, [])
+        precondition((emptyError as NSError?)?.code == CocoaError.featureUnsupported.rawValue, "An empty selection is rejected")
+        print("FileProvider private-link, permission, scope, action validation and keep-offline tests passed")
     }
 }

@@ -1,0 +1,7 @@
+/* Context menu actions of the File Provider extension (NSExtensionFileProviderActionName). */
+"Open in browser" = "Im Browser öffnen";
+"Share…" = "Teilen…";
+"Show file versions in browser" = "Dateiversionen im Browser anzeigen";
+"Copy private link" = "Privaten Link kopieren";
+"Keep offline" = "Immer offline behalten";
+"Remove offline status" = "Offline-Status entfernen";

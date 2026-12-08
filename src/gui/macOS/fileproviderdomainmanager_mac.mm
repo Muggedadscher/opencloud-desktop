@@ -52,9 +52,9 @@ static QString domainDisplayNameFromAccount(const Account *account)
     if (!account) {
         return {};
     }
-    return account->davDisplayName().isEmpty()
-           ? account->url().host()
-           : QStringLiteral("%1 @ %2").arg(account->davDisplayName(), account->url().host());
+    // Finder prefixes the app name, and shows only the app name when there is a
+    // single domain. Keep the account part short for setups with several accounts.
+    return account->davDisplayName().isEmpty() ? account->url().host() : account->davDisplayName();
 }
 
 // Private implementation class
@@ -527,6 +527,12 @@ void FileProviderDomainManager::reconcileSpaces(const AccountState *accountState
     QSet<QString> desired;
     for (const auto *space : spaces) {
         if (space->disabled() || !space->webdavUrl().isValid() || space->webdavUrl().isEmpty()) {
+            continue;
+        }
+        // One Finder location per account: only the personal space is offered.
+        // Shares and project spaces stay available in the web interface. Their
+        // previously registered domains are removed below, preserving unsynced files.
+        if (space->drive().getDriveType() != QLatin1String("personal")) {
             continue;
         }
         desired.insert(fileProviderDomainIdentifier(accountState->account()->uuid(), space->id(), space->drive().getDriveType() == QLatin1String("personal")));
