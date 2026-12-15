@@ -196,6 +196,38 @@ struct DatabaseTests {
         let isolatedFinder = try ItemDatabase(containerURL: container, domainIdentifier: "finder-other")
         let isolatedItem = try await isolatedFinder.mergeServerMetadata(metadata("finder-file"))
         require(isolatedItem.finderMetadata == FinderMetadata(), "Finder metadata must stay private to its domain")
+        // Every refresh lists unchanged items again. That must not write to disk.
+        let quiet = try ItemDatabase(containerURL: container, domainIdentifier: "quiet")
+        let quietFiles = ["items-quiet", "identities-quiet"].map { container.appendingPathComponent("FileProvider/\($0).sqlite") }
+        func commits() throws -> [Data] {
+            // The file change counter in the SQLite header is updated by each write transaction.
+            try quietFiles.map { try Data(contentsOf: $0).subdata(in: 24..<28) }
+        }
+        func refreshQuiet(etag: String = "v1", full: Bool = false) async throws {
+            for index in 0..<20 { _ = try await quiet.mergeServerMetadata(metadata("drive$space!quiet-\(index)", etag: etag), fetchedAfter: Date()) }
+            _ = try await quiet.mergeServerMetadata(metadata("drive$space!folder", path: "/folder/", directory: true), fetchedAfter: Date())
+            try await quiet.rememberListedDirectories([(ItemDatabase.rootContainerId, etag), ("drive$space!folder", "v1")], fullRefresh: full)
+        }
+        try await refreshQuiet(full: true)
+        let quietAnchor = try await quiet.currentSyncAnchor()
+        let before = try commits()
+        try await refreshQuiet()
+        require(try commits() == before, "Refreshing unchanged items must not write to the database")
+        require(try await quiet.currentSyncAnchor() == quietAnchor, "Refreshing unchanged items must not create changes")
+        try await refreshQuiet(etag: "v2")
+        require(try commits()[0] != before[0], "Changed items must still be stored")
+        require(await quiet.listedDirectoryEtag(ocId: ItemDatabase.rootContainerId) == "v2", "A changed folder etag must be stored")
+        require(await quiet.itemMetadata(ocId: "drive$space!quiet-3")?.etag == "v2", "A changed item etag must be stored")
+        require(try await quiet.identifierForTrashKey("quiet-3") == "drive$space!quiet-3", "Recycle keys must be kept")
+        // A changed or lost key is still repaired by the next listing.
+        var quietHandle: OpaquePointer?
+        require(sqlite3_open(quietFiles[1].path, &quietHandle) == SQLITE_OK, "Open identities for key repair")
+        require(sqlite3_exec(quietHandle, "UPDATE recycle_keys SET recycle_key = 'old' WHERE recycle_key = 'quiet-3'; DELETE FROM recycle_keys WHERE recycle_key = 'quiet-4'",
+                             nil, nil, nil) == SQLITE_OK, "Damage recycle keys")
+        sqlite3_close(quietHandle)
+        try await refreshQuiet(etag: "v2")
+        require(try await quiet.identifierForTrashKey("quiet-3") == "drive$space!quiet-3", "Changed recycle keys must be updated")
+        require(try await quiet.identifierForTrashKey("quiet-4") == "drive$space!quiet-4", "Missing recycle keys must be restored")
         print("FileProvider database regression tests passed")
     }
 }

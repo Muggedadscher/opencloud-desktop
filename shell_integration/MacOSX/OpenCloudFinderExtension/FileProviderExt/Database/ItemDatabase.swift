@@ -436,6 +436,16 @@ actor ItemDatabase {
         return sqlite3_step(stmt) == SQLITE_ROW ? columnString(stmt, 0) : nil
     }
 
+    private func recycleKey(identifier: String) throws -> String? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT recycle_key FROM identities.recycle_keys WHERE provider_id = ?", -1, &stmt, nil) == SQLITE_OK else {
+            throw DatabaseError.readFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, identifier, -1, SQLITE_TRANSIENT)
+        return sqlite3_step(stmt) == SQLITE_ROW ? columnString(stmt, 0) : nil
+    }
+
     private func rememberRecycleKey(_ metadata: ItemMetadata) throws {
         let key: String
         if let trash = metadata.finderMetadata.trash { key = trash.key }
@@ -445,6 +455,8 @@ actor ItemDatabase {
             let server = raw.hasPrefix("fileid:") ? String(raw.dropFirst(7)) : raw
             key = server.split(separator: "!").last.map(String.init) ?? server
         }
+        // Runs for every listed item, so an unchanged key must not cost a disk transaction.
+        guard try recycleKey(identifier: metadata.ocId) != key else { return }
         try executeBoundUpdate("INSERT OR REPLACE INTO identities.recycle_keys(provider_id, recycle_key) VALUES (?, ?)", values: [metadata.ocId, key])
     }
 
@@ -930,7 +942,7 @@ actor ItemDatabase {
 
     func rememberListedDirectories(_ listed: [(ocId: String, etag: String)], fullRefresh: Bool) throws {
         try transaction {
-            for entry in listed {
+            for entry in listed where listedDirectoryEtag(ocId: entry.ocId) != entry.etag {
                 try executeBoundUpdate("INSERT OR REPLACE INTO listed_directories(oc_id, etag) VALUES (?, ?)", values: [entry.ocId, entry.etag])
             }
             // Forget folders that no longer exist locally.
