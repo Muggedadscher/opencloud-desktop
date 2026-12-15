@@ -865,7 +865,9 @@ void AccountBasedOAuth::refreshAuthentication(const QString &refreshToken)
                         return;
                     }
                     const QString newRefreshToken = data.value(QStringLiteral("refresh_token")).toString();
-                    Q_EMIT refreshFinished(accessToken, newRefreshToken.isEmpty() ? refreshToken : newRefreshToken);
+                    // expires_in is optional (RFC 6749, 5.1)
+                    const std::chrono::seconds expiresIn{std::max<qint64>(0, data.value(QStringLiteral("expires_in")).toLongLong())};
+                    Q_EMIT refreshFinished(accessToken, newRefreshToken.isEmpty() ? refreshToken : newRefreshToken, expiresIn);
                 });
             });
             updateDynamicRegistration();

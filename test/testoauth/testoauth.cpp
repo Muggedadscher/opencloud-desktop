@@ -353,6 +353,7 @@ public:
     void persist() override { }
 
     QString refreshToken() const { return _refreshToken; }
+    QString accessToken() const { return _accessToken; }
     bool refreshRetryPending() const { return _refreshRetryTimer.isActive(); }
     void setReachability(QNetworkInformation::Reachability reachability) { slotReachabilityChanged(reachability); }
     void setBehindCaptivePortal(bool behindCaptivePortal) { slotCaptivePortalChanged(behindCaptivePortal); }
@@ -1152,6 +1153,116 @@ private Q_SLOTS:
         creds->setReachability(QNetworkInformation::Reachability::Online);
         QTest::qWait(100ms);
         QCOMPARE(server.tokenRequests, 3);
+    }
+
+    void testRefreshBeforeExpiry()
+    {
+        const auto oldInterval = HttpCredentials::TokenExpiryCheckInterval;
+        HttpCredentials::TokenExpiryCheckInterval = 50ms;
+        const auto restoreInterval = qScopeGuard([oldInterval] { HttpCredentials::TokenExpiryCheckInterval = oldInterval; });
+
+        RefreshServer server;
+        bool online = true;
+        // refreshed after half of the lifetime
+        int expiresIn = 2;
+        server.tokenReply = [&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QObject *parent) -> QNetworkReply * {
+            if (!online) {
+                return new FakeErrorReply(op, req, parent, 503);
+            }
+            QJsonObject json{
+                {QStringLiteral("access_token"), QStringLiteral("token-%1").arg(server.tokenRequests)},
+                {QStringLiteral("token_type"), QStringLiteral("Bearer")},
+            };
+            if (expiresIn > 0) {
+                json.insert(QStringLiteral("expires_in"), expiresIn);
+            }
+            return new FakePayloadReply(op, req, QJsonDocument(json).toJson(), {}, parent);
+        };
+
+        auto account = Account::create(QUuid::createUuid());
+        account->setUrl(sOAuthTestServer);
+        auto *creds = new TestHttpCredentials(server.override(), QStringLiteral("fake-refresh-token"));
+        account->setCredentials(creds);
+
+        QSignalSpy authStartedSpy(creds, &AbstractCredentials::authenticationStarted);
+        QSignalSpy authFailedSpy(creds, &AbstractCredentials::authenticationFailed);
+        QSignalSpy fetchedSpy(creds, &AbstractCredentials::fetched);
+
+        QVERIFY(creds->refreshAccessToken());
+        QTRY_COMPARE(fetchedSpy.count(), 1);
+        QCOMPARE(creds->accessToken(), QStringLiteral("token-1"));
+        QCOMPARE(authStartedSpy.count(), 1);
+
+        // not refreshed too early
+        QTest::qWait(500ms);
+        QCOMPARE(server.tokenRequests, 1);
+
+        // refreshed without a rejected request and without blocking the account, consumers are notified
+        QTRY_COMPARE(fetchedSpy.count(), 2);
+        QCOMPARE(creds->accessToken(), QStringLiteral("token-2"));
+        QCOMPARE(authStartedSpy.count(), 1);
+
+        // a failure keeps the current token, doesn't start the back off and is repeated
+        online = false;
+        QTRY_VERIFY(server.tokenRequests >= 4);
+        QCOMPARE(creds->accessToken(), QStringLiteral("token-2"));
+        QVERIFY(creds->ready());
+        QVERIFY(!creds->refreshRetryPending());
+        QCOMPARE(authStartedSpy.count(), 1);
+        QCOMPARE(authFailedSpy.count(), 0);
+        QCOMPARE(fetchedSpy.count(), 2);
+
+        // without an announced lifetime we only refresh on demand
+        online = true;
+        expiresIn = 0;
+        QTRY_COMPARE(fetchedSpy.count(), 3);
+        const int requests = server.tokenRequests;
+        QTest::qWait(300ms);
+        QCOMPARE(server.tokenRequests, requests);
+    }
+
+    void testRejectedTokenDuringProactiveRefresh()
+    {
+        // A request rejected while we are already refreshing must block the account and retry until there is a new token.
+        const auto oldInterval = HttpCredentials::TokenExpiryCheckInterval;
+        HttpCredentials::TokenExpiryCheckInterval = 50ms;
+        const auto restoreInterval = qScopeGuard([oldInterval] { HttpCredentials::TokenExpiryCheckInterval = oldInterval; });
+
+        RefreshServer server;
+        TestHttpCredentials *creds = nullptr;
+        server.tokenReply = [&](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QObject *parent) -> QNetworkReply * {
+            if (server.tokenRequests == 2) {
+                // the proactive refresh is running
+                creds->refreshAccessToken();
+                return new FakeErrorReply(op, req, parent, 503);
+            }
+            const QJsonDocument json(QJsonObject{
+                {QStringLiteral("access_token"), QStringLiteral("123")},
+                {QStringLiteral("token_type"), QStringLiteral("Bearer")},
+                {QStringLiteral("expires_in"), 1},
+            });
+            return new FakePayloadReply(op, req, json.toJson(), {}, parent);
+        };
+
+        auto account = Account::create(QUuid::createUuid());
+        account->setUrl(sOAuthTestServer);
+        creds = new TestHttpCredentials(server.override(), QStringLiteral("fake-refresh-token"));
+        account->setCredentials(creds);
+        QSignalSpy authStartedSpy(creds, &AbstractCredentials::authenticationStarted);
+
+        QVERIFY(creds->refreshAccessToken());
+        QTRY_VERIFY(creds->refreshRetryPending());
+        QCOMPARE(server.tokenRequests, 2);
+        QCOMPARE(authStartedSpy.count(), 2);
+
+        // the pending retry is not bypassed by the expiry check
+        QTest::qWait(200ms);
+        QCOMPARE(server.tokenRequests, 2);
+
+        // logging out stops everything
+        creds->forgetSensitiveData();
+        QTest::qWait(200ms);
+        QCOMPARE(server.tokenRequests, 2);
     }
 
     void testPersistentErrorsDontLogOut_data()

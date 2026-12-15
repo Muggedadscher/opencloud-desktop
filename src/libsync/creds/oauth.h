@@ -23,6 +23,8 @@
 #include <QTcpServer>
 #include <QUrl>
 
+#include <chrono>
+
 namespace OCC {
 class JsonJob;
 
@@ -162,7 +164,11 @@ public:
     void refreshAuthentication(const QString &refreshToken);
 
 Q_SIGNALS:
-    void refreshFinished(const QString &accessToken, const QString &refreshToken);
+    /**
+     * Terminal success signal for refreshAuthentication.
+     * expiresIn is the lifetime of the access token, zero if the server did not announce one.
+     */
+    void refreshFinished(const QString &accessToken, const QString &refreshToken, std::chrono::seconds expiresIn = {});
     void restored(QPrivateSignal);
 
 

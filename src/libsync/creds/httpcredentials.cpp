@@ -45,6 +45,7 @@ auto refreshTokenKeyC()
 namespace OCC {
 
 std::chrono::seconds HttpCredentials::TokenRefreshDefaultTimeoutOneError =  30s;
+std::chrono::milliseconds HttpCredentials::TokenExpiryCheckInterval = 30s;
 
 class HttpCredentialsAccessManager : public AccessManager
 {
@@ -78,6 +79,7 @@ HttpCredentials::HttpCredentials()
 {
     _refreshRetryTimer.setSingleShot(true);
     connect(&_refreshRetryTimer, &QTimer::timeout, this, [this] { refreshAccessTokenInternal(_refreshRetryCount); });
+    connect(&_expiryCheckTimer, &QTimer::timeout, this, &HttpCredentials::refreshBeforeExpiry);
     if (auto qni = QNetworkInformation::instance()) {
         connect(qni, &QNetworkInformation::reachabilityChanged, this, &HttpCredentials::slotReachabilityChanged);
         connect(qni, &QNetworkInformation::isBehindCaptivePortalChanged, this, &HttpCredentials::slotCaptivePortalChanged);
@@ -174,7 +176,7 @@ void HttpCredentials::slotAuthentication(QNetworkReply *reply, QAuthenticator *a
     // Thus, if we reach this signal, those credentials were invalid and we terminate.
     qCWarning(lcHttpCredentials) << u"Stop request: Authentication failed for " << reply->url().toString() << reply->request().rawHeader("Original-Request-ID");
 
-    if (!_oAuthJob) {
+    if (!_oAuthJob || _proactiveRefresh) {
         qCInfo(lcHttpCredentials) << u"Refreshing token";
         refreshAccessToken();
     }
@@ -190,9 +192,22 @@ bool HttpCredentials::refreshAccessTokenInternal(int tokenRefreshRetriesCount)
     if (_refreshToken.isEmpty())
         return false;
     if (_oAuthJob) {
+        if (_proactiveRefresh) {
+            // Now someone depends on the result, so block the queue and retry on errors.
+            _proactiveRefresh = false;
+            Q_EMIT authenticationStarted();
+        }
         return true;
     }
 
+    _proactiveRefresh = false;
+    Q_EMIT authenticationStarted();
+    startRefreshJob(tokenRefreshRetriesCount);
+    return true;
+}
+
+void HttpCredentials::startRefreshJob(int tokenRefreshRetriesCount)
+{
     // don't touch _ready or the account state will start a new authentication
     // _ready = false;
 
@@ -200,6 +215,16 @@ bool HttpCredentials::refreshAccessTokenInternal(int tokenRefreshRetriesCount)
     _oAuthJob = new AccountBasedOAuth(_account->sharedFromThis(), _account->accessManager());
     connect(_oAuthJob, &AccountBasedOAuth::refreshError, this, [tokenRefreshRetriesCount, this](QNetworkReply::NetworkError error, const QString &errorString) {
         _oAuthJob->deleteLater();
+
+        if (_proactiveRefresh) {
+            // The current token might still be valid, so neither block the account nor back off.
+            // We try again with the next expiry check or once the server rejects the token.
+            _proactiveRefresh = false;
+            // the next rejected request has to be able to start a new refresh right away
+            _oAuthJob.clear();
+            qCInfo(lcHttpCredentials) << u"Failed to refresh the token before it expires:" << error << errorString;
+            return;
+        }
 
         const bool isBehindCaptivePortal = [] {
             if (const auto *qni = QNetworkInformation::instance()) {
@@ -217,31 +242,60 @@ bool HttpCredentials::refreshAccessTokenInternal(int tokenRefreshRetriesCount)
         _refreshRetryTimer.start(timeout);
     });
 
-    connect(_oAuthJob, &AccountBasedOAuth::refreshFinished, this, [this](const QString &accessToken, const QString &refreshToken) {
-        _oAuthJob->deleteLater();
-        if (_refreshToken.isEmpty()) {
-            qCInfo(lcHttpCredentials) << u"Ignoring token refresh result, the credentials were cleared in the meantime";
-            return;
-        }
-        if (refreshToken.isEmpty()) {
-            qCWarning(lcHttpCredentials) << u"The refresh token is no longer valid -> log out";
-            forgetSensitiveData();
-            Q_EMIT authenticationFailed();
+    connect(
+        _oAuthJob, &AccountBasedOAuth::refreshFinished, this, [this](const QString &accessToken, const QString &refreshToken, std::chrono::seconds expiresIn) {
+            _oAuthJob->deleteLater();
+            _proactiveRefresh = false;
+            if (_refreshToken.isEmpty()) {
+                qCInfo(lcHttpCredentials) << u"Ignoring token refresh result, the credentials were cleared in the meantime";
+                return;
+            }
+            if (refreshToken.isEmpty()) {
+                qCWarning(lcHttpCredentials) << u"The refresh token is no longer valid -> log out";
+                forgetSensitiveData();
+                Q_EMIT authenticationFailed();
+                Q_EMIT fetched();
+                return;
+            }
+            _refreshToken = refreshToken;
+            if (!accessToken.isNull()) {
+                _ready = true;
+                _accessToken = accessToken;
+                scheduleProactiveRefresh(expiresIn);
+                persist();
+            }
             Q_EMIT fetched();
-            return;
-        }
-        _refreshToken = refreshToken;
-        if (!accessToken.isNull()) {
-            _ready = true;
-            _accessToken = accessToken;
-            persist();
-        }
-        Q_EMIT fetched();
-    });
-    Q_EMIT authenticationStarted();
+        });
     _oAuthJob->refreshAuthentication(_refreshToken);
+}
 
-    return true;
+void HttpCredentials::scheduleProactiveRefresh(std::chrono::seconds expiresIn)
+{
+    if (expiresIn <= 0s) {
+        // unknown lifetime, wait until the server rejects the token
+        _expiryCheckTimer.stop();
+        _refreshAt = {};
+        return;
+    }
+    // Leave enough time for the refresh and for handing out the new token, but don't refresh short-lived tokens all the time.
+    const std::chrono::milliseconds refreshIn = std::max<std::chrono::milliseconds>(expiresIn - 60s, std::chrono::milliseconds(expiresIn) / 2);
+    _refreshAt = QDateTime::currentDateTimeUtc().addDuration(refreshIn);
+    _expiryCheckTimer.start(TokenExpiryCheckInterval);
+    qCDebug(lcHttpCredentials) << u"The access token expires in" << expiresIn << u"refreshing it in" << refreshIn;
+}
+
+void HttpCredentials::refreshBeforeExpiry()
+{
+    if (!_ready || _refreshToken.isEmpty() || !_refreshAt.isValid() || QDateTime::currentDateTimeUtc() < _refreshAt) {
+        return;
+    }
+    if (_oAuthJob || _refreshRetryTimer.isActive()) {
+        // already on it
+        return;
+    }
+    qCInfo(lcHttpCredentials) << u"Refreshing token before it expires";
+    _proactiveRefresh = true;
+    startRefreshJob(0);
 }
 
 void HttpCredentials::retryRefreshNow()
@@ -250,6 +304,8 @@ void HttpCredentials::retryRefreshNow()
         qCInfo(lcHttpCredentials) << u"Network changed, retrying the token refresh now";
         _refreshRetryTimer.stop();
         refreshAccessTokenInternal(0);
+    } else {
+        refreshBeforeExpiry();
     }
 }
 
@@ -286,6 +342,8 @@ void HttpCredentials::invalidateToken()
     }
     _accessToken = QString();
     _ready = false;
+    _expiryCheckTimer.stop();
+    _refreshAt = {};
 
     // clear the session cookie.
     _account->clearCookieJar();

@@ -20,10 +20,13 @@
 #include "creds/oauth.h"
 #include "networkjobs.h"
 
+#include <QDateTime>
 #include <QNetworkInformation>
 #include <QNetworkRequest>
 #include <QSslKey>
 #include <QTimer>
+
+#include <chrono>
 
 class QNetworkReply;
 class QAuthenticator;
@@ -55,6 +58,8 @@ public:
     static constexpr QNetworkRequest::Attribute DontAddCredentialsAttribute = QNetworkRequest::User;
     // Only exposed for testing
     static std::chrono::seconds TokenRefreshDefaultTimeoutOneError;
+    // How often to check whether the access token is about to expire. Only exposed for testing
+    static std::chrono::milliseconds TokenExpiryCheckInterval;
 
     explicit HttpCredentials(const QString &accessToken);
 
@@ -96,9 +101,19 @@ private:
     QString accessToken() const { return _accessToken; }
 
     bool refreshAccessTokenInternal(int tokenRefreshRetriesCount);
+    void startRefreshJob(int tokenRefreshRetriesCount);
     void retryRefreshNow();
+    void scheduleProactiveRefresh(std::chrono::seconds expiresIn);
+    void refreshBeforeExpiry();
 
     int _refreshRetryCount = 0;
+
+    // Renew the access token before it expires, other consumers of the token (the FileProvider extension) can't refresh it themselves.
+    QTimer _expiryCheckTimer{this};
+    // Wall clock, timers don't advance while the system sleeps.
+    QDateTime _refreshAt;
+    // The running refresh was started while the old token was still usable, nobody is waiting for it.
+    bool _proactiveRefresh = false;
 };
 
 
